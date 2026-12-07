@@ -2,7 +2,7 @@
 //! matching VS Code's stacked layout.
 
 use ratatui::Frame;
-use ratatui::layout::{Alignment, Constraint, Layout, Rect};
+use ratatui::layout::{Alignment, Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
@@ -132,27 +132,10 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         spans.push(Span::styled("…", Style::default().fg(theme.dim)));
     }
     let end = (start + visible).min(flat.len());
-    for (index, ch) in flat.iter().enumerate().take(end).skip(start) {
-        if app.editing && index == cursor_flat {
-            spans.push(Span::styled(
-                "│",
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            ));
-        } else {
-            spans.push(Span::styled(
-                ch.to_string(),
-                Style::default().fg(theme.text),
-            ));
-        }
-    }
-    if app.editing && cursor_flat >= flat.len() {
+    for ch in flat.iter().take(end).skip(start) {
         spans.push(Span::styled(
-            "│",
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
+            ch.to_string(),
+            Style::default().fg(theme.text),
         ));
     }
 
@@ -164,6 +147,13 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
                 .alignment(Alignment::Right),
             inner,
         );
+    }
+
+    if app.editing {
+        let ellipsis = usize::from(start > 0);
+        let column = ellipsis + cursor_flat.saturating_sub(start);
+        let column = column.min(inner.width.saturating_sub(1) as usize);
+        frame.set_cursor_position(Position::new(inner.x + column as u16, inner.y));
     }
 }
 
