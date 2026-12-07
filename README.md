@@ -96,8 +96,8 @@ The layout is also mouse-aware: hovering a file highlights the row, clicking
 it shows its diff, clicking `Stage Hunk` on a hunk header stages that hunk,
 and clicking the `+` / `−` in a line's gutter stages or unstages just that
 line (in both inline and side-by-side views). Clicking the message box lets
-you type, clicking `✓` commits, and the `▾` next to it opens Commit / Commit
-(Amend). The scroll wheel moves through the list
+you type, and the commit area uses two rows: a one-line message input followed
+by a button row with `✓ Commit` and a `▾` menu for Commit / Commit (Amend). The scroll wheel moves through the list
 and the diff. (Terminal text
 selection usually still works with the terminal's modifier key, e.g. Option on
 macOS.)

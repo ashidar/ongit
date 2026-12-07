@@ -94,7 +94,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     };
     let changes_header = if app.changes_visible { 1 } else { 0 };
     let changes_block = if app.changes_visible && app.changes_open {
-        5
+        3
     } else {
         0
     };
@@ -134,7 +134,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 x: sidebar.x + 1,
                 y: rows[4].y,
                 width: sidebar.width.saturating_sub(2),
-                height: 4,
+                height: 3,
             };
             commit::render(frame, input, app);
             changes::render(frame, rows[5], app);
