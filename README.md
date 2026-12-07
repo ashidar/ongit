@@ -10,12 +10,13 @@ inlinegit is a TUI for everyday git work: see staged and unstaged changes, read
 diffs, stage files, hunks or individual lines, and commit — without leaving the
 keyboard.
 
-Status: `0.1` (macOS). The Source Control view is split into **Repositories**,
-**Changes** and **Graph** sections like modern editors. Reading status and diffs,
-inline and side-by-side diff views, file/hunk/line staging, unstaging,
-discarding, committing with hooks, and browsing commit history are implemented.
-Remote sync, branch management, stashes and conflict resolution are planned for
-later releases; file history/blame is not implemented yet.
+Status: `0.2` (macOS and Linux). The Source Control view is split into
+**Repositories**, **Changes** and **Graph** sections like modern editors.
+Reading status and diffs, inline and side-by-side diff views, file/hunk/line
+staging, unstaging, discarding, committing with hooks, browsing commit history,
+and fetch / pull / push are implemented. Branch management, stashes and
+conflict resolution are planned for later releases; file history/blame is not
+implemented yet.
 
 ## Why not lazygit?
 
@@ -52,6 +53,10 @@ brew install --formula ./inlinegit.rb
 
 Update with `brew upgrade inlinegit`.
 
+On Linux, download the static
+`inlinegit-<version>-x86_64-unknown-linux-musl.tar.gz` from the release,
+extract it, and place the binary somewhere on your `PATH`.
+
 From a checkout:
 
 ```sh
@@ -83,6 +88,7 @@ inlinegit ~/src/app  # or a specific path
 | `alt+enter` | newline in the commit message |
 | `↑` / `↓` | move between message lines while editing |
 | `m` | section menu (show/hide Repositories, Changes, Graph) |
+| `f` / `p` / `P` | fetch / pull / push |
 | `r` | refresh |
 | `L` | git command log |
 | `?` | help |
@@ -96,6 +102,13 @@ grey thumb shows the range currently visible in the diff pane.
 The **Graph** section shows `git log --graph` for all refs. Move through it
 with `j` / `k` (or the wheel) and the selected commit's message and patch
 appear in the main pane.
+
+`f`, `p` and `P` run fetch, pull and push without leaving the UI. They run in
+the background, so a slow network keeps the interface responsive; progress and
+the result appear in the status bar / toast (press `L` for git's full output).
+Pull and push use the current branch's configured upstream. Network commands
+never prompt: if authentication is missing they fail with git's message
+instead of freezing the terminal.
 
 ![Source Control Graph](docs/screenshot-graph.png) The ☰ button at the right of the *SOURCE CONTROL* title bar (or `m`) toggles
 which sections are visible; each section title can also be clicked to collapse
@@ -159,6 +172,9 @@ the Homebrew prefix.
   and feeds it to `git apply --cached`. Unstage and discard build the reverse
   patch, so unselected changes stay exactly where they were.
 - **Untracked files** are rendered as all-added hunks, as VS Code does.
+- **Fetch, pull and push run on a worker thread** with terminal prompts and
+  editors disabled, so the UI stays responsive and a missing credential fails
+  fast instead of blocking the TUI.
 - **The layout follows VS Code's Source Control view**: commit input at the top
   of the Changes section, Staged Changes above Changes, right-aligned status
   letters, hunk headers with stage actions, and a blue status bar. The default
@@ -186,28 +202,31 @@ across every file.
 inlinegit uses semantic versioning. The Homebrew version comes from the Git
 tag, while the binary reports `Cargo.toml`'s version, so bump both together:
 
-1. Set `version = "0.1.1"` in `Cargo.toml`.
+1. Set `version = "0.2.0"` in `Cargo.toml`.
 2. Run `cargo check` so `Cargo.lock` picks up the new version.
 3. Commit and tag:
 
 ```sh
 git add Cargo.toml Cargo.lock
-git commit -m "release: v0.1.1"
-git tag v0.1.1
+git commit -m "release: v0.2.0"
+git tag v0.2.0
 git push origin main --tags
 ```
 
 GitHub Actions (`.github/workflows/release.yml`) then:
 
 - builds `aarch64-apple-darwin` and `x86_64-apple-darwin` and `lipo`s them into
-  a universal binary
-- publishes a GitHub release with the tarball, checksums and a filled-in
+  a universal macOS binary
+- builds a static `x86_64-unknown-linux-musl` Linux binary
+- publishes a GitHub release with both tarballs, checksums and a filled-in
   `inlinegit.rb`
 - updates `Formula/inlinegit.rb` in the Homebrew tap
 
-Release builds run on `macos-15-intel`, the standard Intel runner (macOS 13 is
-retired and the arm64 standard runners are not available to this project). Both
-architectures are cross-compiled, so the resulting binary is universal.
+macOS release builds run on `macos-15-intel`, the standard Intel runner (macOS
+13 is retired and the arm64 standard runners are not available to this
+project). Both architectures are cross-compiled, so the resulting binary is
+universal. The Linux binary is built on `ubuntu-latest` against musl, so it is
+statically linked and does not depend on the host glibc version.
 
 The tap is `<owner>/homebrew-tap`. To enable the automatic formula update:
 
@@ -223,13 +242,12 @@ the actual repository (`@REPOSITORY@` in `packaging/inlinegit.rb.in`).
 
 ### Roadmap and limitations
 
-- Remote operations (fetch/pull/push), branch management, stash and conflict
-  resolution are not implemented yet.
+- Branch management, stash and conflict resolution are not implemented yet.
 - The Graph is read-only (no checkout, branch creation or commit actions).
   File history and blame are not implemented.
 - Expanded diff gaps cannot be collapsed again after expanding.
-- Published binaries are macOS-only. Linux may compile from source but is not
-  tested or released.
+- Published Linux binaries target x86_64 (musl). Other architectures can build
+  from source.
 - `brew install inlinegit` without a tap requires homebrew-core adoption; the
   current tap formula installs a prebuilt universal binary, while a core
   formula would need to build from source.

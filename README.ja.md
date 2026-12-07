@@ -9,12 +9,12 @@ VS Code の Source Control ビューを、ターミナルで。
 inlinegit は日常の git 作業のための TUI です。ステージ済み／未ステージの変更を確認し、
 差分を読み、ファイル・ハンク・行単位でステージし、キーボードから離れずにコミットできます。
 
-Status: `0.1`（macOS）。Source Control ビューは最近のエディタと同じく **Repositories**、
-**Changes**、**Graph** のセクションに分かれています。ステータスと差分の表示、インライン／
-サイドバイサイドの差分表示、ファイル／ハンク／行単位のステージ、アンステージ、破棄、
-フック付きのコミット、コミット履歴の閲覧は実装済みです。リモート同期、ブランチ管理、
-スタッシュ、コンフリクト解決は今後のリリースで対応予定です。ファイル履歴／blame は
-まだ実装されていません。
+Status: `0.2`（macOS と Linux）。Source Control ビューは最近のエディタと同じく
+**Repositories**、**Changes**、**Graph** のセクションに分かれています。ステータスと差分の
+表示、インライン／サイドバイサイドの差分表示、ファイル／ハンク／行単位のステージ、
+アンステージ、破棄、フック付きのコミット、コミット履歴の閲覧、fetch / pull / push は
+実装済みです。ブランチ管理、スタッシュ、コンフリクト解決は今後のリリースで対応予定です。
+ファイル履歴／blame はまだ実装されていません。
 
 ## なぜ lazygit ではないのか
 
@@ -49,6 +49,10 @@ brew install --formula ./inlinegit.rb
 
 更新は `brew upgrade inlinegit` で行えます。
 
+Linux ではリリースから静的な
+`inlinegit-<version>-x86_64-unknown-linux-musl.tar.gz` をダウンロードして展開し、
+バイナリを `PATH` の通った場所に置いてください。
+
 チェックアウトからインストールする場合:
 
 ```sh
@@ -80,6 +84,7 @@ inlinegit ~/src/app  # パスを指定することもできます
 | `alt+enter` | コミットメッセージ内で改行 |
 | `↑` / `↓` | 編集中にメッセージの行を移動 |
 | `m` | セクションメニュー（Repositories、Changes、Graph の表示／非表示） |
+| `f` / `p` / `P` | fetch / pull / push |
 | `r` | 更新 |
 | `L` | git コマンドログ |
 | `?` | ヘルプ |
@@ -92,6 +97,12 @@ inlinegit ~/src/app  # パスを指定することもできます
 
 **Graph** セクションはすべての ref の `git log --graph` を表示します。`j` / `k`（または
 ホイール）で移動でき、選択したコミットのメッセージとパッチがメインペインに表示されます。
+
+`f`、`p`、`P` で UI を離れずに fetch / pull / push を実行できます。バックグラウンドで
+動くため、ネットワークが遅くても画面は固まりません。進行状況と結果はステータスバー／
+トーストに表示されます（git の完全な出力は `L`）。pull と push は現在のブランチに設定
+された upstream を使います。ネットワーク系コマンドはプロンプトを出さないため、認証が
+足りない場合はターミナルが固まる代わりに git のエラーを表示します。
 
 ![Source Control Graph](docs/screenshot-graph.png) タイトルバー右端の ☰ ボタン（または `m`）で
 セクションの表示を切り替えられ、各セクションのタイトルをクリックして折りたたみ／展開する
@@ -152,6 +163,8 @@ CLI ツールで一般的な方式です。inlinegit は Homebrew のプレフ�
   `git apply --cached` に渡します。アンステージと破棄は逆パッチを組み立てるので、
   選択していない変更はそのまま残ります。
 - **未追跡ファイル**は VS Code と同様にすべて追加のハンクとして描画されます。
+- **fetch / pull / push はワーカースレッドで実行**し、ターミナルプロンプトとエディタを
+  無効にします。UI は固まらず、認証情報がない場合も TUI をブロックせず即座に失敗します。
 - **レイアウトは VS Code の Source Control ビューに従います**: Changes セクション上部の
   コミット入力、Changes の上に Staged Changes、右寄せのステータス文字、ステージ
   アクション付きのハンクヘッダー、青いステータスバー。デフォルトのパレットは
@@ -178,27 +191,31 @@ cargo run -- .
 inlinegit はセマンティックバージョニングを使います。Homebrew のバージョンは Git タグから、
 バイナリは `Cargo.toml` のバージョンを報告するので、両方を一緒に更新してください:
 
-1. `Cargo.toml` で `version = "0.1.1"` を設定する。
+1. `Cargo.toml` で `version = "0.2.0"` を設定する。
 2. `cargo check` を実行して、`Cargo.lock` に新しいバージョンを反映させる。
 3. コミットしてタグを付ける:
 
 ```sh
 git add Cargo.toml Cargo.lock
-git commit -m "release: v0.1.1"
-git tag v0.1.1
+git commit -m "release: v0.2.0"
+git tag v0.2.0
 git push origin main --tags
 ```
 
 その後 GitHub Actions（`.github/workflows/release.yml`）が次を行います:
 
 - `aarch64-apple-darwin` と `x86_64-apple-darwin` をビルドし、`lipo` で universal
-  バイナリにまとめる
-- tarball、チェックサム、記入済みの `inlinegit.rb` を含む GitHub リリースを公開する
+  な macOS バイナリにまとめる
+- `x86_64-unknown-linux-musl` 向けの静的な Linux バイナリをビルドする
+- 両方の tarball、チェックサム、記入済みの `inlinegit.rb` を含む GitHub リリースを
+  公開する
 - Homebrew tap の `Formula/inlinegit.rb` を更新する
 
-リリースビルドは `macos-15-intel`（標準の Intel ランナー）で実行されます（macOS 13 は
-廃止され、このプロジェクトでは arm64 の標準ランナーが使えないため）。両アーキテクチャは
-クロスコンパイルされるので、生成されるバイナリは universal です。
+macOS 向けリリースビルドは `macos-15-intel`（標準の Intel ランナー）で実行されます
+（macOS 13 は廃止され、このプロジェクトでは arm64 の標準ランナーが使えないため）。
+両アーキテクチャはクロスコンパイルされるので、生成されるバイナリは universal です。
+Linux バイナリは `ubuntu-latest` で musl 向けにビルドされるため、静的にリンクされ、
+ホストの glibc バージョンに依存しません。
 
 tap は `<owner>/homebrew-tap` です。formula の自動更新を有効にするには:
 
@@ -214,13 +231,12 @@ tap は `<owner>/homebrew-tap` です。formula の自動更新を有効にす�
 
 ### ロードマップと制限
 
-- リモート操作（fetch/pull/push）、ブランチ管理、スタッシュ、コンフリクト解決は
-  まだ実装されていません。
+- ブランチ管理、スタッシュ、コンフリクト解決はまだ実装されていません。
 - Graph は読み取り専用です（checkout、ブランチ作成、コミット操作はなし）。ファイル履歴と
   blame は未実装です。
 - 展開した差分のギャップは、展開後に再び折りたたむことはできません。
-- 公開バイナリは macOS のみです。Linux はソースからビルドできる可能性がありますが、
-  テストもリリースもされていません。
+- 公開する Linux バイナリは x86_64（musl）向けです。その他のアーキテクチャはソースから
+  ビルドできます。
 - tap なしの `brew install inlinegit` には homebrew-core への採用が必要です。現在の tap
   formula はビルド済みの universal バイナリをインストールしますが、core formula は
   ソースからビルドする必要があります。
