@@ -60,6 +60,12 @@ pub enum Focus {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommitAction {
+    Commit,
+    Options,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TitleAction {
     Refresh,
     Help,
@@ -117,6 +123,8 @@ impl Confirm {
 pub struct HitAreas {
     pub commit_input: Rect,
     pub commit_button: Rect,
+    pub commit_chevron: Rect,
+    pub commit_options: Vec<(Rect, usize)>,
     pub list: Rect,
     pub rows: Vec<(Rect, usize)>,
     pub diff: Rect,
@@ -188,6 +196,10 @@ pub struct App {
     pub menu_cursor: usize,
     pub hover_menu: Option<usize>,
     pub hover_title: Option<TitleAction>,
+    pub hover_commit: Option<CommitAction>,
+    pub commit_options_open: bool,
+    pub commit_options_cursor: usize,
+    pub hover_commit_option: Option<usize>,
     pub repos_visible: bool,
     pub changes_visible: bool,
     pub graph_visible: bool,
@@ -246,6 +258,10 @@ impl App {
             menu_cursor: 0,
             hover_menu: None,
             hover_title: None,
+            hover_commit: None,
+            commit_options_open: false,
+            commit_options_cursor: 0,
+            hover_commit_option: None,
             repos_visible: true,
             changes_visible: true,
             graph_visible: true,
@@ -417,6 +433,8 @@ impl App {
         self.hover_graph = None;
         self.hover_menu = None;
         self.hover_title = None;
+        self.hover_commit = None;
+        self.hover_commit_option = None;
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.should_quit = true;
             return Ok(());
@@ -429,6 +447,23 @@ impl App {
 
         if self.editing {
             self.handle_edit_key(key);
+            return Ok(());
+        }
+
+        if self.commit_options_open {
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') => self.commit_options_open = false,
+                KeyCode::Char('j') | KeyCode::Down => {
+                    self.commit_options_cursor = (self.commit_options_cursor + 1) % 2;
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    self.commit_options_cursor = (self.commit_options_cursor + 1) % 2;
+                }
+                KeyCode::Enter | KeyCode::Char(' ') => {
+                    self.run_commit_option(self.commit_options_cursor);
+                }
+                _ => {}
+            }
             return Ok(());
         }
 
@@ -1118,6 +1153,33 @@ impl App {
         }
     }
 
+    fn run_commit_option(&mut self, index: usize) {
+        self.commit_options_open = false;
+        match index {
+            0 => self.commit(),
+            1 => self.commit_amend(),
+            _ => {}
+        }
+    }
+
+    fn commit_amend(&mut self) {
+        if !ops::has_head(&self.repo) {
+            self.set_error("There is no commit to amend yet".to_string());
+            return;
+        }
+        if self.message.text().trim().is_empty() {
+            match ops::last_commit_message(&self.repo) {
+                Ok(message) => self.message.set(&message),
+                Err(err) => {
+                    self.set_error(format!("failed to read HEAD message: {err}"));
+                    return;
+                }
+            }
+        }
+        self.amend = true;
+        self.commit();
+    }
+
     fn toggle_section(&mut self, index: usize) {
         self.menu_open = false;
         match index {
@@ -1175,6 +1237,19 @@ impl App {
         self.hover_menu = self
             .hits
             .menu_items
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
+        self.hover_commit = if self.hits.commit_button.contains(position) {
+            Some(CommitAction::Commit)
+        } else if self.hits.commit_chevron.contains(position) {
+            Some(CommitAction::Options)
+        } else {
+            None
+        };
+        self.hover_commit_option = self
+            .hits
+            .commit_options
             .iter()
             .find(|(rect, _)| rect.contains(position))
             .map(|(_, index)| *index);
@@ -1254,6 +1329,22 @@ impl App {
         let position = Position::new(column, row);
         self.update_hover(column, row);
 
+        if self.commit_options_open {
+            let item = self
+                .hits
+                .commit_options
+                .iter()
+                .find(|(rect, _)| rect.contains(position))
+                .map(|(_, index)| *index);
+            if let Some(index) = item {
+                self.commit_options_cursor = index;
+                self.run_commit_option(index);
+            } else {
+                self.commit_options_open = false;
+            }
+            return;
+        }
+
         if self.menu_open {
             let item = self
                 .hits
@@ -1285,6 +1376,15 @@ impl App {
             return;
         }
 
+        if self.hits.commit_chevron.contains(position) {
+            if self.status.branch.oid.is_none() {
+                return;
+            }
+            self.commit_options_open = true;
+            self.commit_options_cursor = 0;
+            self.menu_open = false;
+            return;
+        }
         if self.hits.commit_button.contains(position) {
             if self.message.is_empty() && !self.amend {
                 self.editing = true;

@@ -1,15 +1,14 @@
-//! The commit input, placed at the top of the sidebar with a commit button on
-//! its right, matching the Source Control view.
+//! The commit input, placed at the top of the Changes section. The right
+//! column holds VS Code's split button: ✓ commit and ▾ commit options.
 
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
-use crate::app::App;
+use crate::app::{App, CommitAction};
 use crate::ui::theme::Theme;
-use unicode_width::UnicodeWidthStr;
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = app.theme.clone();
@@ -17,26 +16,18 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
 
-    if area.width < 20 {
+    if area.width < 24 {
         app.hits.commit_input = area;
+        app.hits.commit_button = Rect::default();
+        app.hits.commit_chevron = Rect::default();
         render_input(frame, area, app, &theme);
         return;
     }
 
-    let columns = Layout::horizontal([Constraint::Min(10), Constraint::Length(4)]).split(area);
+    let columns = Layout::horizontal([Constraint::Min(10), Constraint::Length(8)]).split(area);
     app.hits.commit_input = columns[0];
-    app.hits.commit_button = button_rect(columns[1]);
     render_input(frame, columns[0], app, &theme);
-    render_button(frame, app.hits.commit_button, app, &theme);
-}
-
-fn button_rect(area: Rect) -> Rect {
-    Rect {
-        x: area.x,
-        y: area.y + area.height.saturating_sub(3) / 2,
-        width: area.width.min(4),
-        height: 3,
-    }
+    render_buttons(frame, columns[1], app, &theme);
 }
 
 fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
@@ -58,14 +49,23 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     };
 
     if app.message.is_empty() && !focused {
-        let placeholder = placeholder(app, inner.width as usize);
+        let branch = app.status.branch.head.as_deref();
+        let placeholder = if app.amend {
+            "Amend HEAD (Enter to commit)".to_string()
+        } else {
+            match branch {
+                Some(branch) => format!("Message (Enter to commit on '{branch}')"),
+                None => "Message (Enter to commit)".to_string(),
+            }
+        };
         frame.render_widget(
             Paragraph::new(Span::styled(
                 placeholder,
                 Style::default()
                     .fg(theme.dim)
                     .add_modifier(Modifier::ITALIC),
-            )),
+            ))
+            .wrap(Wrap { trim: true }),
             inner,
         );
         return;
@@ -111,29 +111,58 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     frame.render_widget(Paragraph::new(rendered), inner);
 }
 
-fn placeholder(app: &App, width: usize) -> String {
-    if app.amend {
-        return "Amend HEAD (Enter to commit)".to_string();
-    }
-    let branch = app.status.branch.head.as_deref();
-    let candidates = [
-        branch.map(|branch| format!("Message (Enter to commit on '{branch}')")),
-        Some("Message (Enter to commit)".to_string()),
-        Some("Message".to_string()),
-    ];
-    candidates
-        .into_iter()
-        .flatten()
-        .find(|text| UnicodeWidthStr::width(text.as_str()) <= width)
-        .unwrap_or_default()
+fn render_buttons(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+    let y = area.y + area.height.saturating_sub(3) / 2;
+    let check = Rect {
+        x: area.x,
+        y,
+        width: 4,
+        height: 3,
+    };
+    let chevron = Rect {
+        x: area.x + 4,
+        y,
+        width: 4,
+        height: 3,
+    };
+    app.hits.commit_button = check;
+    app.hits.commit_chevron = chevron;
+
+    let commit_enabled = !app.staged.is_empty() || app.amend;
+    let options_enabled = app.status.branch.oid.is_some();
+
+    draw_button(
+        frame,
+        check,
+        "✓",
+        commit_enabled,
+        app.hover_commit == Some(CommitAction::Commit),
+        theme,
+    );
+    draw_button(
+        frame,
+        chevron,
+        "▾",
+        options_enabled,
+        app.hover_commit == Some(CommitAction::Options),
+        theme,
+    );
 }
 
-fn render_button(frame: &mut Frame, rect: Rect, app: &App, theme: &Theme) {
-    let enabled = !app.staged.is_empty() || app.amend;
-    let background = if enabled {
-        theme.accent
-    } else {
+fn draw_button(
+    frame: &mut Frame,
+    rect: Rect,
+    glyph: &str,
+    enabled: bool,
+    hovered: bool,
+    theme: &Theme,
+) {
+    let background = if !enabled {
         theme.inactive_selection
+    } else if hovered {
+        theme.accent_hover
+    } else {
+        theme.accent
     };
     let foreground = if enabled {
         theme.selection_text
@@ -146,7 +175,7 @@ fn render_button(frame: &mut Frame, rect: Rect, app: &App, theme: &Theme) {
         rect,
     );
     frame.render_widget(
-        Paragraph::new("✓").alignment(Alignment::Center).style(
+        Paragraph::new(glyph).alignment(Alignment::Center).style(
             Style::default()
                 .fg(foreground)
                 .bg(background)
@@ -158,4 +187,66 @@ fn render_button(frame: &mut Frame, rect: Rect, app: &App, theme: &Theme) {
             ..rect
         },
     );
+}
+
+pub fn render_options(frame: &mut Frame, sidebar: Rect, app: &mut App) {
+    app.hits.commit_options.clear();
+    if !app.commit_options_open {
+        return;
+    }
+
+    let theme = app.theme.clone();
+    let width = 22u16.min(sidebar.width.saturating_sub(2));
+    let height = 4u16;
+    if width < 12 {
+        return;
+    }
+
+    let anchor = app.hits.commit_chevron;
+    let mut x = anchor.x + anchor.width;
+    x = x.saturating_sub(width);
+    let mut y = anchor.y + anchor.height;
+    if y + height > sidebar.y + sidebar.height {
+        y = anchor.y.saturating_sub(height);
+    }
+    let area = Rect {
+        x,
+        y,
+        width,
+        height,
+    };
+
+    frame.render_widget(Clear, area);
+    let block = Block::bordered()
+        .border_style(Style::default().fg(theme.accent))
+        .style(Style::default().bg(theme.editor_bg));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    for (index, label) in ["Commit", "Commit (Amend)"].iter().enumerate() {
+        let row = Rect {
+            x: inner.x,
+            y: inner.y + index as u16,
+            width: inner.width,
+            height: 1,
+        };
+        let mut spans = vec![
+            Span::raw("  "),
+            Span::styled(*label, Style::default().fg(theme.text)),
+        ];
+        crate::ui::pad_spans(&mut spans, row.width as usize, Style::default());
+
+        let mut line = Line::from(spans);
+        if index == app.commit_options_cursor {
+            line = line.style(
+                Style::default()
+                    .bg(theme.selection)
+                    .fg(theme.selection_text),
+            );
+        } else if app.hover_commit_option == Some(index) {
+            line = line.style(Style::default().bg(theme.hover));
+        }
+        frame.render_widget(Paragraph::new(line), row);
+        app.hits.commit_options.push((row, index));
+    }
 }

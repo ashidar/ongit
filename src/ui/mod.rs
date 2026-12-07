@@ -153,6 +153,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     diff::render(frame, main, app);
     menu::render(frame, sidebar, app);
+    commit::render_options(frame, sidebar, app);
     status::render(frame, status_area, app);
     overlay::render(frame, area, app);
 }

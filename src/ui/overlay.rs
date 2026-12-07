@@ -35,6 +35,7 @@ inlinegit — keys
   tab                jump from the graph to the diff / back
 
 mouse
+  click ✓ / ▾        commit / commit options (Commit, Amend)
   click ⟳ / ? / ☰    refresh / help / section menu
   click ☰            show / hide Repositories, Changes, Graph
   click a file       select it and show its diff
