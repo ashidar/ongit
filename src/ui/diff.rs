@@ -294,6 +294,11 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         }
     }
 
+    let viewport = if overview {
+        viewport_rows(app, diff, &rendered, height)
+    } else {
+        None
+    };
     let lines: Vec<Line> = rendered.into_iter().map(|row| row.line).collect();
     frame.render_widget(
         Paragraph::new(lines).scroll((clamp_u16(app.diff_offset), 0)),
@@ -307,7 +312,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
             width: overview_width as u16,
             height: content.height,
         };
-        draw_overview(frame, strip, diff, &theme);
+        draw_overview(frame, strip, diff, &theme, viewport);
     }
 }
 
@@ -483,7 +488,63 @@ pub(crate) fn gap_line(hidden: usize, width: usize, theme: &Theme, hovered: bool
     Line::from(spans)
 }
 
-fn draw_overview(frame: &mut Frame, area: Rect, diff: &FileDiff, theme: &Theme) {
+fn viewport_rows(
+    app: &App,
+    diff: &FileDiff,
+    rendered: &[RenderedRow],
+    height: usize,
+) -> Option<(usize, usize)> {
+    if height == 0 || rendered.len() <= height {
+        return None;
+    }
+
+    let use_new = diff.new_total > 0 || diff.old_total == 0;
+    let mut first = None;
+    let mut last = None;
+    for row in rendered.iter().skip(app.diff_offset).take(height) {
+        if let Some((hidden, line)) = row.gap {
+            first = Some(first.map_or(line, |value: usize| value.min(line)));
+            last = Some(
+                last.map_or(line + hidden.saturating_sub(1), |value: usize| {
+                    value.max(line + hidden.saturating_sub(1))
+                }),
+            );
+        }
+        for index in &row.diff {
+            if let Some(DiffRow::Line { hunk, line }) = app.diff_rows.get(*index) {
+                let line = &diff.hunks[*hunk].lines[*line];
+                let number = if use_new { line.new_no } else { line.old_no };
+                if let Some(number) = number {
+                    let number = number as usize;
+                    first = Some(first.map_or(number, |value: usize| value.min(number)));
+                    last = Some(last.map_or(number, |value: usize| value.max(number)));
+                }
+            }
+        }
+    }
+
+    let (first, last) = first.zip(last)?;
+    let total = if use_new {
+        diff.new_total
+    } else {
+        diff.old_total
+    };
+    if total == 0 {
+        return None;
+    }
+    Some((
+        overview_row(first as u32, total, height),
+        overview_row(last as u32, total, height),
+    ))
+}
+
+fn draw_overview(
+    frame: &mut Frame,
+    area: Rect,
+    diff: &FileDiff,
+    theme: &Theme,
+    viewport: Option<(usize, usize)>,
+) {
     let height = area.height as usize;
     if height == 0 {
         return;
@@ -519,15 +580,21 @@ fn draw_overview(frame: &mut Frame, area: Rect, diff: &FileDiff, theme: &Theme) 
 
     let mut lines = Vec::with_capacity(height);
     for row in 0..height {
+        let in_viewport = viewport.is_some_and(|(start, end)| row >= start && row <= end);
+        let track = if in_viewport {
+            theme.inactive_selection
+        } else {
+            theme.editor_bg
+        };
         let left = if deletions.contains(&row) {
             theme.removed_fg
         } else {
-            theme.editor_bg
+            track
         };
         let right = if additions.contains(&row) {
             theme.added_fg
         } else {
-            theme.editor_bg
+            track
         };
         lines.push(Line::from(vec![
             Span::styled(" ", Style::default().bg(left)),

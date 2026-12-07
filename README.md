@@ -88,7 +88,8 @@ inlinegit ~/src/app  # or a specific path
 
 Collapsed regions between hunks are shown as `⋯ N lines hidden` rows; click one
 to load more context around that area. A two-column overview ruler on the right
-edge maps deletions (left) and additions (right) across the whole file.
+edge maps deletions (left) and additions (right) across the whole file, and a
+grey thumb shows the range currently visible in the diff pane.
 
 The **Graph** section shows `git log --graph` for all refs. Move through it
 with `j` / `k` (or the wheel) and the selected commit's message and patch
