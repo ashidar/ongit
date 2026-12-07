@@ -2,35 +2,39 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
 use crate::app::{App, Overlay};
+use crate::ui::theme::Theme;
 
 const HELP: &str = "\
 inlinegit — keys
 
-  j / k, ↑ / ↓      move selection / diff cursor
-  g / G             jump to first / last
-  PgUp / PgDn       page up / down
-  tab, h / l        switch focus between list and diff
-  space             stage / unstage file, hunk or selected lines
-  v                 select a line range in the diff (space to apply)
-  d                 discard working tree changes (asks first)
-  s / u             stage all / unstage all
-  c / A             write a commit message / amend HEAD
-  enter             commit (while editing)
-  alt+enter         newline in the commit message
-  r                 refresh status
-  L                 git command log
-  ?                 this help
-  q, Ctrl+C         quit
+  j / k, Up / Down   move selection / diff cursor
+  g / G              jump to first / last
+  PgUp / PgDn        page up / down
+  tab, h / l         switch focus between sidebar and diff
+  space              stage / unstage file, hunk or selected lines
+  v                  select a line range in the diff (space to apply)
+  d                  discard working tree changes (asks first)
+  D                  discard all working tree changes
+  s / u              stage all / unstage all
+  c / A              write a commit message / amend HEAD
+  enter              commit while editing the message
+  alt+enter          newline in the commit message
+  r                  refresh status
+  L                  git command log
+  ?                  this help
+  q, Ctrl+C          quit
 ";
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
+    let theme = app.theme.clone();
+
     if let Some(confirm) = &app.confirm {
-        render_confirm(frame, area, confirm.message());
+        render_confirm(frame, area, confirm.message(), &theme);
         return;
     }
 
@@ -54,8 +58,14 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     };
 
     let block = Block::bordered()
-        .title(Line::from(title))
-        .border_style(Style::default().fg(Color::Cyan));
+        .title(Line::from(Span::styled(
+            title,
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        )))
+        .border_style(Style::default().fg(theme.accent))
+        .style(Style::default().bg(theme.editor_bg));
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -65,33 +75,42 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 
     frame.render_widget(
         Paragraph::new(body)
+            .style(Style::default().fg(theme.text))
             .wrap(Wrap { trim: false })
             .scroll((clamp_u16(app.overlay_offset), 0)),
         inner,
     );
 }
 
-fn render_confirm(frame: &mut Frame, area: Rect, message: String) {
+fn render_confirm(frame: &mut Frame, area: Rect, message: String, theme: &Theme) {
     let area = centered(area, 60, 28);
     frame.render_widget(Clear, area);
 
     let block = Block::bordered()
         .title(Line::from(Span::styled(
             " Confirm ",
-            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.badge_conflict)
+                .add_modifier(Modifier::BOLD),
         )))
-        .border_style(Style::default().fg(Color::Red));
+        .border_style(Style::default().fg(theme.badge_conflict))
+        .style(Style::default().bg(theme.editor_bg));
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
     let mut lines: Vec<Line> = message
         .lines()
-        .map(|line| Line::from(line.to_string()))
+        .map(|line| {
+            Line::from(Span::styled(
+                line.to_string(),
+                Style::default().fg(theme.text),
+            ))
+        })
         .collect();
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
         " y / enter to confirm     n / esc to cancel ",
-        Style::default().fg(Color::DarkGray),
+        Style::default().fg(theme.dim),
     )));
 
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);

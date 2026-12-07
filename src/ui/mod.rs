@@ -1,158 +1,146 @@
-//! Rendering. Every function here is pure with respect to git: it only reads
-//! `App` state and writes to the frame.
+//! Rendering. The layout mirrors VS Code's Source Control view: a flat
+//! sidebar with the commit input at the top and change groups below, a diff
+//! editor on the right, and a blue status bar at the bottom.
 
 pub mod changes;
 pub mod commit;
 pub mod diff;
 pub mod overlay;
+pub mod status;
+pub mod theme;
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Block, Paragraph};
+use unicode_width::UnicodeWidthStr;
 
-use crate::app::{App, Focus};
+use crate::app::App;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
+    let theme = app.theme.clone();
+
+    frame.render_widget(
+        Block::default().style(Style::default().bg(theme.editor_bg)),
+        area,
+    );
+
+    if area.height < 5 || area.width < 40 {
+        frame.render_widget(
+            Paragraph::new("Terminal too small for inlinegit")
+                .style(Style::default().fg(theme.text)),
+            area,
+        );
+        return;
+    }
+
+    let status_area = Rect {
+        x: area.x,
+        y: area.y + area.height - 1,
+        width: area.width,
+        height: 1,
+    };
+    let body = Rect {
+        height: area.height - 1,
+        ..area
+    };
+
+    // Sidebar: 30–46 columns, always leaving room for the diff.
+    let max_sidebar = body.width.saturating_sub(24).max(1);
+    let sidebar_width = (u32::from(body.width) * 32 / 100).clamp(30, 46) as u16;
+    let sidebar_width = sidebar_width.min(max_sidebar);
+
+    let sidebar = Rect {
+        width: sidebar_width,
+        ..body
+    };
+    let separator = Rect {
+        x: body.x + sidebar_width,
+        y: body.y,
+        width: 1,
+        height: body.height,
+    };
+    let main = Rect {
+        x: body.x + sidebar_width + 1,
+        width: body.width.saturating_sub(sidebar_width + 1),
+        ..body
+    };
+
+    frame.render_widget(
+        Block::default().style(Style::default().bg(theme.sidebar_bg)),
+        sidebar,
+    );
+    frame.render_widget(
+        Block::default().style(Style::default().bg(theme.editor_bg)),
+        main,
+    );
+    frame.render_widget(
+        Block::default().style(Style::default().bg(theme.panel_border)),
+        separator,
+    );
+
     let rows = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Min(5),
-        Constraint::Length(5),
-        Constraint::Length(1),
+        Constraint::Length(1), // view title
+        Constraint::Length(1), // gap
+        Constraint::Length(4), // commit input
+        Constraint::Length(1), // gap
+        Constraint::Min(3),    // change groups
     ])
-    .split(area);
+    .split(sidebar);
 
-    draw_header(frame, rows[0], app);
+    draw_title(frame, rows[0], app);
 
-    let columns =
-        Layout::horizontal([Constraint::Percentage(38), Constraint::Min(20)]).split(rows[1]);
-    changes::render(frame, columns[0], app);
-    diff::render(frame, columns[1], app);
+    let input = Rect {
+        x: sidebar.x + 1,
+        width: sidebar.width.saturating_sub(2),
+        ..rows[2]
+    };
+    commit::render(frame, input, app);
 
-    commit::render(frame, rows[2], app);
-    draw_footer(frame, rows[3], app);
-    overlay::render(frame, area, app);
+    changes::render(frame, rows[4], app);
+    diff::render(frame, main, app);
+    status::render(frame, status_area, app);
 }
 
-fn draw_header(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
-    let branch = &app.status.branch;
+fn draw_title(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = &app.theme;
     let mut spans = vec![
-        Span::styled(
-            " inlinegit ",
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        ),
         Span::raw(" "),
         Span::styled(
-            app.repo
-                .root()
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| app.repo.root().display().to_string()),
-            Style::default().add_modifier(Modifier::BOLD),
+            "SOURCE CONTROL",
+            Style::default().fg(theme.dim).add_modifier(Modifier::BOLD),
         ),
-        Span::raw("  "),
     ];
-
-    let branch_label = match (&branch.head, &branch.oid) {
-        (Some(head), _) => head.clone(),
-        (None, Some(oid)) => format!("detached @ {}", short_oid(oid)),
-        (None, None) => "unborn".to_string(),
-    };
-    spans.push(Span::styled(
-        format!("⑂ {branch_label}"),
-        Style::default().fg(Color::Cyan),
-    ));
-    if branch.ahead > 0 {
-        spans.push(Span::styled(
-            format!(" ↑{}", branch.ahead),
-            Style::default().fg(Color::Green),
-        ));
-    }
-    if branch.behind > 0 {
-        spans.push(Span::styled(
-            format!(" ↓{}", branch.behind),
-            Style::default().fg(Color::Red),
-        ));
-    }
-
-    if app.staged.is_empty() && app.changes.is_empty() {
-        spans.push(Span::styled(
-            "   clean",
-            Style::default().fg(Color::DarkGray),
-        ));
-    } else {
-        spans.push(Span::raw("   "));
-        spans.push(Span::styled(
-            format!("{} staged", app.staged.len()),
-            Style::default().fg(if app.staged.is_empty() {
-                Color::DarkGray
-            } else {
-                Color::Green
-            }),
-        ));
-        spans.push(Span::styled(" · ", Style::default().fg(Color::DarkGray)));
-        spans.push(Span::styled(
-            format!("{} changes", app.changes.len()),
-            Style::default().fg(if app.changes.is_empty() {
-                Color::DarkGray
-            } else {
-                Color::Yellow
-            }),
-        ));
-    }
-
+    right_align(
+        &mut spans,
+        area.width as usize,
+        "⟳   ?",
+        Style::default().fg(theme.dim),
+    );
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn draw_footer(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
-    let line = match &app.toast {
-        Some(toast) => Line::from(Span::styled(
-            format!(" {} ", toast.text.replace('\n', " ")),
-            Style::default().fg(if toast.error {
-                Color::Red
-            } else {
-                Color::Green
-            }),
-        )),
-        None => {
-            let hints = if app.editing {
-                " enter commit   alt+enter newline   esc stop editing   ctrl+u clear"
-            } else if app.focus == Focus::Diff {
-                " space stage hunk/lines   v select lines   esc clear   tab list   ? help   q quit"
-            } else {
-                " space stage   d discard   s stage all   u unstage all   c commit   A amend   ? help   q quit"
-            };
-            Line::from(Span::styled(hints, Style::default().fg(Color::DarkGray)))
-        }
-    };
-    frame.render_widget(Paragraph::new(line), area);
+pub(crate) fn span_width(spans: &[Span]) -> usize {
+    spans
+        .iter()
+        .map(|span| UnicodeWidthStr::width(span.content.as_ref()))
+        .sum()
 }
 
-pub(crate) fn border_style(focused: bool) -> Style {
-    if focused {
-        Style::default().fg(Color::Cyan)
-    } else {
-        Style::default().fg(Color::DarkGray)
+/// Pad a span list with spaces so a background style covers the whole row.
+pub(crate) fn pad_spans(spans: &mut Vec<Span>, width: usize, style: Style) {
+    let used = span_width(spans);
+    if used < width {
+        spans.push(Span::styled(" ".repeat(width - used), style));
     }
 }
 
-pub(crate) fn badge_style(badge: char) -> Style {
-    let color = match badge {
-        'M' | 'T' => Color::Yellow,
-        'A' => Color::Green,
-        'D' | 'U' => Color::Red,
-        'R' | 'C' => Color::Cyan,
-        '?' => Color::DarkGray,
-        _ => Color::Reset,
-    };
-    Style::default().fg(color).add_modifier(Modifier::BOLD)
-}
-
-fn short_oid(oid: &str) -> &str {
-    oid.get(..7).unwrap_or(oid)
+pub(crate) fn right_align(spans: &mut Vec<Span>, width: usize, right: &str, style: Style) {
+    let used = span_width(spans) + UnicodeWidthStr::width(right);
+    if used < width {
+        spans.push(Span::raw(" ".repeat(width - used)));
+    }
+    spans.push(Span::styled(right.to_string(), style));
 }

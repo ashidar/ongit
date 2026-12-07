@@ -14,6 +14,16 @@ pub struct Config {
     pub refresh_debounce_ms: u64,
     /// Lines of context shown around each diff hunk.
     pub context_lines: u32,
+    /// Colour palette: VS Code Dark+ or the terminal's own colours.
+    pub theme: ThemeKind,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ThemeKind {
+    #[default]
+    Vscode,
+    Terminal,
 }
 
 impl Default for Config {
@@ -22,6 +32,7 @@ impl Default for Config {
             watch: true,
             refresh_debounce_ms: 300,
             context_lines: 3,
+            theme: ThemeKind::Vscode,
         }
     }
 }

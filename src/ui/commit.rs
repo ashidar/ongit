@@ -1,45 +1,57 @@
-//! The commit message box below the diff.
+//! The commit input, placed at the top of the sidebar with a commit button on
+//! its right, matching the Source Control view.
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
 use crate::app::App;
+use crate::ui::theme::Theme;
+use unicode_width::UnicodeWidthStr;
 
 pub fn render(frame: &mut Frame, area: Rect, app: &App) {
-    let mut title = vec![Span::styled(
-        if app.amend {
-            " Amend message "
-        } else {
-            " Message "
-        },
-        Style::default().add_modifier(Modifier::BOLD),
-    )];
-    if app.staged.is_empty() && !app.amend {
-        title.push(Span::styled(
-            " nothing staged ",
-            Style::default().fg(Color::DarkGray),
-        ));
+    let theme = app.theme.clone();
+    if area.height < 3 {
+        return;
     }
 
+    if area.width < 20 {
+        render_input(frame, area, app, &theme);
+        return;
+    }
+
+    let columns = Layout::horizontal([Constraint::Min(10), Constraint::Length(4)]).split(area);
+    render_input(frame, columns[0], app, &theme);
+    render_button(frame, columns[1], app, &theme);
+}
+
+fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+    let focused = app.editing;
     let block = Block::bordered()
-        .title(Line::from(title))
-        .border_style(if app.editing {
-            Style::default().fg(Color::Cyan)
+        .border_style(Style::default().fg(if focused {
+            theme.accent
         } else {
-            Style::default().fg(Color::DarkGray)
-        });
+            theme.panel_border
+        }))
+        .style(Style::default().bg(theme.input_bg));
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    if app.message.is_empty() && !app.editing {
+    let inner = Rect {
+        x: inner.x + 1,
+        width: inner.width.saturating_sub(2),
+        ..inner
+    };
+
+    if app.message.is_empty() && !focused {
+        let placeholder = placeholder(app, inner.width as usize);
         frame.render_widget(
             Paragraph::new(Span::styled(
-                " Describe your changes…  (c to commit, A to amend)",
+                placeholder,
                 Style::default()
-                    .fg(Color::DarkGray)
+                    .fg(theme.dim)
                     .add_modifier(Modifier::ITALIC),
             )),
             inner,
@@ -67,16 +79,77 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
             spans.push(Span::raw(before));
             spans.push(Span::styled(
                 at.to_string(),
-                Style::default().add_modifier(Modifier::REVERSED),
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
             ));
             if !after.is_empty() {
                 spans.push(Span::raw(after));
             }
         } else {
-            spans.push(Span::raw(chars.iter().collect::<String>()));
+            spans.push(Span::styled(
+                chars.iter().collect::<String>(),
+                Style::default().fg(theme.text),
+            ));
         }
         rendered.push(Line::from(spans));
     }
 
     frame.render_widget(Paragraph::new(rendered), inner);
+}
+
+fn placeholder(app: &App, width: usize) -> String {
+    if app.amend {
+        return "Amend HEAD (Enter to commit)".to_string();
+    }
+    let branch = app.status.branch.head.as_deref();
+    let candidates = [
+        branch.map(|branch| format!("Message (Enter to commit on '{branch}')")),
+        Some("Message (Enter to commit)".to_string()),
+        Some("Message".to_string()),
+    ];
+    candidates
+        .into_iter()
+        .flatten()
+        .find(|text| UnicodeWidthStr::width(text.as_str()) <= width)
+        .unwrap_or_default()
+}
+
+fn render_button(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+    let enabled = !app.staged.is_empty() || app.amend;
+    let background = if enabled {
+        theme.accent
+    } else {
+        theme.inactive_selection
+    };
+    let foreground = if enabled {
+        theme.selection_text
+    } else {
+        theme.dim
+    };
+
+    let rect = Rect {
+        x: area.x,
+        y: area.y + area.height.saturating_sub(3) / 2,
+        width: area.width.min(4),
+        height: 3,
+    };
+    frame.render_widget(
+        Block::default().style(Style::default().bg(background)),
+        rect,
+    );
+    frame.render_widget(
+        Paragraph::new("✓").alignment(Alignment::Center).style(
+            Style::default()
+                .fg(foreground)
+                .bg(background)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Rect {
+            y: rect.y + 1,
+            height: 1,
+            ..rect
+        },
+    );
 }

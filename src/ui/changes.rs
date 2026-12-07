@@ -1,26 +1,35 @@
-//! The left pane: staged and working-tree changes, VS Code style.
+//! The left pane: commit input at the top, then staged and working-tree
+//! changes with right-aligned status badges, like VS Code's Source Control.
 
+use crate::app::{App, Focus, Group};
+use crate::ui::{pad_spans, right_align, span_width, theme::Theme};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph};
-
-use crate::app::{App, Focus, Group};
-use crate::ui::{badge_style, border_style};
+use ratatui::widgets::Paragraph;
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
-    let block = Block::bordered()
-        .title(Line::from(Span::styled(
-            " Source Control ",
-            Style::default().add_modifier(Modifier::BOLD),
-        )))
-        .border_style(border_style(app.focus == Focus::Changes));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let theme = app.theme.clone();
+    app.list_view_height = area.height as usize;
 
-    app.list_view_height = inner.height as usize;
+    if app.items.is_empty() {
+        let mut spans = vec![
+            Span::raw("  "),
+            Span::styled(
+                "No changes",
+                Style::default()
+                    .fg(theme.dim)
+                    .add_modifier(Modifier::ITALIC),
+            ),
+        ];
+        pad_spans(&mut spans, area.width as usize, Style::default());
+        frame.render_widget(Paragraph::new(Line::from(spans)), area);
+        app.list_offset = 0;
+        return;
+    }
 
+    let width = area.width as usize;
     let mut lines: Vec<Line> = Vec::new();
     let mut selected_line = 0usize;
     let mut item_index = 0usize;
@@ -30,66 +39,19 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         if changes.is_empty() {
             continue;
         }
-
-        lines.push(Line::from(vec![
-            Span::styled(
-                format!("▾ {}", group.title()),
-                Style::default().add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!("  {}", changes.len()),
-                Style::default().fg(Color::DarkGray),
-            ),
-        ]));
+        lines.push(group_header(group, changes.len(), width, &theme));
 
         for change in changes {
             let selected = item_index == app.cursor;
             if selected {
                 selected_line = lines.len();
             }
-
-            let badge = change.badge(group.staged());
-            let mut spans = vec![
-                Span::raw("  "),
-                Span::styled(format!("{badge}"), badge_style(badge)),
-                Span::raw("   "),
-                Span::styled(change.path.clone(), Style::default()),
-            ];
-            if let Some(orig) = &change.orig_path {
-                spans.push(Span::styled(
-                    format!("  ← {orig}"),
-                    Style::default().fg(Color::DarkGray),
-                ));
-            }
-            if change.kind == crate::git::status::Kind::Unmerged {
-                spans.push(Span::styled(
-                    format!("  ({})", change.description()),
-                    Style::default().fg(Color::Red),
-                ));
-            }
-
-            let mut line = Line::from(spans);
-            if selected {
-                line = line.style(Style::default().add_modifier(Modifier::REVERSED));
-            }
-            lines.push(line);
+            lines.push(file_row(change, group, selected, width, &theme, app.focus));
             item_index += 1;
         }
     }
 
-    if lines.is_empty() {
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                " Working tree clean ",
-                Style::default().fg(Color::Green),
-            ))),
-            inner,
-        );
-        app.list_offset = 0;
-        return;
-    }
-
-    let height = inner.height as usize;
+    let height = area.height as usize;
     if height > 0 {
         if selected_line < app.list_offset {
             app.list_offset = selected_line;
@@ -102,8 +64,90 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 
     frame.render_widget(
         Paragraph::new(lines).scroll((clamp_u16(app.list_offset), 0)),
-        inner,
+        area,
     );
+}
+
+fn group_header(group: Group, count: usize, width: usize, theme: &Theme) -> Line<'static> {
+    let mut spans = vec![
+        Span::raw("  "),
+        Span::styled(
+            "▾ ",
+            Style::default().fg(theme.dim).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            group.title(),
+            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("  "),
+        Span::styled(
+            format!(" {count} "),
+            Style::default().fg(theme.text).bg(Color::Rgb(70, 70, 70)),
+        ),
+    ];
+    let actions = match group {
+        Group::Staged => "− ",
+        Group::Changes => "+   ↶ ",
+    };
+    right_align(&mut spans, width, actions, Style::default().fg(theme.dim));
+    Line::from(spans)
+}
+
+fn file_row(
+    change: &crate::git::status::Change,
+    group: Group,
+    selected: bool,
+    width: usize,
+    theme: &Theme,
+    focus: Focus,
+) -> Line<'static> {
+    let badge = change.badge(group.staged());
+    let (name, dir) = split_path(&change.path);
+
+    let mut spans = vec![
+        Span::raw("   "),
+        Span::styled(name, Style::default().fg(theme.text)),
+    ];
+    if !dir.is_empty() {
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(dir, Style::default().fg(theme.dim)));
+    }
+    if let Some(original) = &change.orig_path {
+        spans.push(Span::styled(
+            format!("  ← {original}"),
+            Style::default().fg(theme.dim),
+        ));
+    }
+
+    // Right-align the status letter, as VS Code does.
+    let used = span_width(&spans);
+    let padding = width.saturating_sub(used + 2);
+    spans.push(Span::raw(" ".repeat(padding)));
+    spans.push(Span::styled(
+        badge.to_string(),
+        Style::default()
+            .fg(theme.badge(badge))
+            .add_modifier(Modifier::BOLD),
+    ));
+    spans.push(Span::raw(" "));
+
+    let mut line = Line::from(spans);
+    if selected {
+        let background = if focus == Focus::Changes {
+            theme.selection
+        } else {
+            theme.inactive_selection
+        };
+        line = line.style(Style::default().bg(background).fg(theme.selection_text));
+    }
+    line
+}
+
+fn split_path(path: &str) -> (String, String) {
+    match path.rsplit_once('/') {
+        Some((dir, name)) => (name.to_string(), dir.to_string()),
+        None => (path.to_string(), String::new()),
+    }
 }
 
 fn clamp_u16(value: usize) -> u16 {

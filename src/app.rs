@@ -18,6 +18,7 @@ use crate::git::patch::{self, Direction, HunkSelection};
 use crate::git::status::{self, Change, Status};
 use crate::input::Input;
 use crate::ui;
+use crate::ui::theme::Theme;
 
 /// Which list a change belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +71,7 @@ pub enum DiffRow {
 #[derive(Debug, Clone)]
 pub enum Confirm {
     Discard(Change),
+    DiscardAll(Vec<Change>),
     StageAllAndCommit,
 }
 
@@ -85,6 +87,10 @@ impl Confirm {
             Confirm::Discard(change) => format!(
                 "Discard changes in {}?\n\nThis cannot be undone.",
                 change.path
+            ),
+            Confirm::DiscardAll(changes) => format!(
+                "Discard all {} working tree changes?\n\nUntracked files are moved to the Trash.\nThis cannot be undone.",
+                changes.len()
             ),
             Confirm::StageAllAndCommit => {
                 "Nothing is staged.\n\nStage all changes and commit?".to_string()
@@ -103,6 +109,7 @@ pub struct Toast {
 pub struct App {
     pub repo: Repo,
     pub config: Config,
+    pub theme: Theme,
     pub status: Status,
     pub staged: Vec<Change>,
     pub changes: Vec<Change>,
@@ -135,8 +142,10 @@ pub struct App {
 impl App {
     pub fn new(repo: Repo, config: Config) -> Result<Self> {
         let status = Status::load(&repo)?;
+        let theme = Theme::for_kind(config.theme);
         let mut app = Self {
             status,
+            theme,
             staged: Vec::new(),
             changes: Vec::new(),
             items: Vec::new(),
@@ -340,6 +349,7 @@ impl App {
             KeyCode::PageUp => self.page(-1),
             KeyCode::Char(' ') => self.on_space(),
             KeyCode::Char('d') => self.on_discard(),
+            KeyCode::Char('D') => self.on_discard_all(),
             KeyCode::Char('s') => self.stage_all_changes(),
             KeyCode::Char('u') => self.unstage_all_changes(),
             KeyCode::Char('c') => self.begin_commit(false),
@@ -395,6 +405,22 @@ impl App {
                 }
                 Err(err) => self.set_error(format!("discard failed: {err}")),
             },
+            Confirm::DiscardAll(changes) => {
+                let mut errors = 0usize;
+                for change in &changes {
+                    if ops::discard(&self.repo, change).is_err() {
+                        errors += 1;
+                    }
+                }
+                self.refresh();
+                if errors == 0 {
+                    self.set_info(format!("Discarded {} changes", changes.len()));
+                } else {
+                    self.set_error(format!(
+                        "Discard finished with {errors} error(s); press L for details"
+                    ));
+                }
+            }
             Confirm::StageAllAndCommit => {
                 if let Err(err) = ops::stage_all(&self.repo) {
                     self.set_error(format!("stage failed: {err}"));
@@ -411,6 +437,24 @@ impl App {
             Focus::Changes => self.toggle_stage(),
             Focus::Diff => self.apply_diff_action(),
         }
+    }
+
+    fn on_discard_all(&mut self) {
+        if self.changes.is_empty() {
+            self.set_info("No working tree changes to discard".to_string());
+            return;
+        }
+        let changes: Vec<_> = self
+            .changes
+            .iter()
+            .filter(|change| change.kind != status::Kind::Unmerged)
+            .cloned()
+            .collect();
+        if changes.is_empty() {
+            self.set_error("Resolve the conflicts before discarding them".to_string());
+            return;
+        }
+        self.confirm = Some(Confirm::DiscardAll(changes));
     }
 
     fn on_discard(&mut self) {

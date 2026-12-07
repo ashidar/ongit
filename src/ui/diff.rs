@@ -1,39 +1,42 @@
-//! The right pane: unified diff with line numbers, hunk headers, a cursor and
-//! line-range selection for partial staging.
+//! The right pane: a flat diff editor with a toolbar, hunk headers carrying
+//! stage actions, and VS Code's added/removed line backgrounds.
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
+use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, DiffRow, Focus};
 use crate::git::diff::{DiffLine, FileDiff, Hunk, LineKind};
-use crate::ui::border_style;
+use crate::ui::theme::Theme;
+use crate::ui::{pad_spans, right_align};
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
-    let title = match app.current() {
-        Some((group, change)) => {
-            let suffix = if group.staged() { " (staged)" } else { "" };
-            format!(" {}{suffix} ", change.path)
-        }
-        None => " Diff ".to_string(),
-    };
+    let theme = app.theme.clone();
+    let rows = Layout::vertical([
+        Constraint::Length(1), // toolbar
+        Constraint::Length(1), // divider
+        Constraint::Min(1),    // diff
+    ])
+    .split(area);
 
-    let block = Block::bordered()
-        .title(Line::from(title))
-        .border_style(border_style(app.focus == Focus::Diff));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    draw_toolbar(frame, rows[0], app, &theme);
+    frame.render_widget(
+        Block::default().style(Style::default().bg(theme.panel_border)),
+        rows[1],
+    );
 
-    app.diff_view_height = inner.height as usize;
+    let content = rows[2];
+    app.diff_view_height = content.height as usize;
 
     if let Some(error) = &app.diff_error {
         frame.render_widget(
             Paragraph::new(error.clone())
-                .style(Style::default().fg(Color::Red))
+                .style(Style::default().fg(theme.removed_fg).bg(theme.editor_bg))
                 .wrap(Wrap { trim: false }),
-            inner,
+            content,
         );
         return;
     }
@@ -41,10 +44,10 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let Some(diff) = &app.diff else {
         frame.render_widget(
             Paragraph::new(Span::styled(
-                " Select a file to see its diff ",
-                Style::default().fg(Color::DarkGray),
+                "  Select a file to see its diff",
+                Style::default().fg(theme.dim).bg(theme.editor_bg),
             )),
-            inner,
+            content,
         );
         return;
     };
@@ -52,10 +55,10 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     if diff.binary {
         frame.render_widget(
             Paragraph::new(Span::styled(
-                " Binary file — no textual diff ",
-                Style::default().fg(Color::DarkGray),
+                "  Binary file — no textual diff",
+                Style::default().fg(theme.dim).bg(theme.editor_bg),
             )),
-            inner,
+            content,
         );
         return;
     }
@@ -63,43 +66,64 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     if app.diff_rows.is_empty() {
         frame.render_widget(
             Paragraph::new(Span::styled(
-                " No textual changes ",
-                Style::default().fg(Color::DarkGray),
+                "  No textual changes",
+                Style::default().fg(theme.dim).bg(theme.editor_bg),
             )),
-            inner,
+            content,
         );
         return;
     }
 
-    let width = number_width(diff);
+    let width = content.width as usize;
+    let number_width = number_width(diff);
     let selection = app.diff_selection_range();
-    let mut lines = Vec::with_capacity(app.diff_rows.len());
+    let cursor_focused = app.focus == Focus::Diff;
+    let action = if app
+        .current()
+        .map(|(group, _)| group.staged())
+        .unwrap_or(false)
+    {
+        "Unstage Hunk"
+    } else {
+        "Stage Hunk"
+    };
 
+    let mut lines = Vec::with_capacity(app.diff_rows.len());
     for (index, row) in app.diff_rows.iter().enumerate() {
         let mut line = match *row {
-            DiffRow::Mode => Line::from(Span::styled(
-                format!(" {}", diff.mode_change.clone().unwrap_or_default()),
-                Style::default().fg(Color::DarkGray),
-            )),
-            DiffRow::Hunk(hunk) => hunk_line(&diff.hunks[hunk]),
-            DiffRow::Line { hunk, line } => line_line(&diff.hunks[hunk].lines[line], width),
+            DiffRow::Mode => {
+                let mut spans = vec![Span::styled(
+                    format!("  {}", diff.mode_change.clone().unwrap_or_default()),
+                    Style::default().fg(theme.dim),
+                )];
+                pad_spans(&mut spans, width, Style::default());
+                Line::from(spans)
+            }
+            DiffRow::Hunk(hunk) => hunk_line(&diff.hunks[hunk], width, action, &theme),
+            DiffRow::Line { hunk, line } => {
+                diff_line(&diff.hunks[hunk].lines[line], width, number_width, &theme)
+            }
         };
 
         if let Some((start, end)) = selection
             && index >= start
             && index <= end
         {
-            line = line.style(Style::default().bg(Color::Indexed(237)));
+            line = line.style(Style::default().bg(theme.selection));
         }
-        if app.focus == Focus::Diff && index == app.diff_cursor {
-            line = line.style(Style::default().add_modifier(Modifier::REVERSED));
+        if cursor_focused && index == app.diff_cursor {
+            line = line.style(
+                Style::default()
+                    .bg(theme.selection)
+                    .add_modifier(Modifier::BOLD),
+            );
         }
         lines.push(line);
     }
 
-    let height = inner.height as usize;
+    let height = content.height as usize;
     if height > 0 {
-        if app.focus == Focus::Diff {
+        if cursor_focused {
             if app.diff_cursor < app.diff_offset {
                 app.diff_offset = app.diff_cursor;
             } else if app.diff_cursor >= app.diff_offset + height {
@@ -112,48 +136,102 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 
     frame.render_widget(
         Paragraph::new(lines).scroll((clamp_u16(app.diff_offset), 0)),
-        inner,
+        content,
     );
 }
 
-fn hunk_line(hunk: &Hunk) -> Line<'static> {
-    let mut header = format!(
-        "@@ -{},{} +{},{} @@",
+fn draw_toolbar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+    let (path, side) = match app.current() {
+        Some((group, change)) => (
+            change.path.clone(),
+            if group.staged() {
+                "Index"
+            } else {
+                "Working Tree"
+            },
+        ),
+        None => ("Diff".to_string(), ""),
+    };
+
+    let mut spans = vec![
+        Span::raw("  "),
+        Span::styled(path, Style::default().fg(theme.text)),
+    ];
+    if !side.is_empty() {
+        spans.push(Span::raw("   "));
+        spans.push(Span::styled(side, Style::default().fg(theme.dim)));
+    }
+
+    let hints = if app.focus == Focus::Diff {
+        "space stage hunk   v select lines   esc clear   "
+    } else {
+        "tab diff   "
+    };
+    right_align(
+        &mut spans,
+        area.width as usize,
+        hints,
+        Style::default().fg(theme.dim),
+    );
+
+    frame.render_widget(
+        Paragraph::new(Line::from(spans)).style(Style::default().bg(theme.editor_bg)),
+        area,
+    );
+}
+
+fn hunk_line(hunk: &Hunk, width: usize, action: &str, theme: &Theme) -> Line<'static> {
+    let mut left = format!(
+        " @@ -{},{} +{},{} @@",
         hunk.old_start, hunk.old_count, hunk.new_start, hunk.new_count
     );
     if let Some(section) = &hunk.section {
-        header.push(' ');
-        header.push_str(section);
+        left.push(' ');
+        left.push_str(section);
     }
-    Line::from(Span::styled(header, Style::default().fg(Color::Magenta)))
+    let right = format!("{action} ");
+    let used = UnicodeWidthStr::width(left.as_str()) + UnicodeWidthStr::width(right.as_str());
+    let padding = width.saturating_sub(used);
+
+    Line::from(Span::styled(
+        format!("{left}{}{right}", " ".repeat(padding)),
+        Style::default().fg(theme.hunk_fg),
+    ))
+    .style(Style::default().bg(theme.hunk_bg))
 }
 
-fn line_line(line: &DiffLine, width: usize) -> Line<'static> {
+fn diff_line(line: &DiffLine, width: usize, number_width: usize, theme: &Theme) -> Line<'static> {
     if line.kind == LineKind::Note {
-        return Line::from(Span::styled(
-            format!("{}{}", " ".repeat(width * 2 + 4), line.text),
+        let mut spans = vec![Span::styled(
+            format!("{}{}", " ".repeat(number_width * 2 + 4), line.text),
             Style::default()
-                .fg(Color::DarkGray)
+                .fg(theme.dim)
                 .add_modifier(Modifier::ITALIC),
-        ));
+        )];
+        pad_spans(&mut spans, width, Style::default());
+        return Line::from(spans);
     }
 
     let old = line.old_no.map(|no| no.to_string()).unwrap_or_default();
     let new = line.new_no.map(|no| no.to_string()).unwrap_or_default();
-    let (sign, style) = match line.kind {
-        LineKind::Add => ('+', Style::default().fg(Color::Green)),
-        LineKind::Del => ('-', Style::default().fg(Color::Red)),
-        _ => (' ', Style::default()),
+    let (sign, foreground, background) = match line.kind {
+        LineKind::Add => ('+', theme.added_fg, theme.added_bg),
+        LineKind::Del => ('-', theme.removed_fg, theme.removed_bg),
+        _ => (' ', theme.text, theme.editor_bg),
     };
 
     let text = expand_tabs(&line.text);
-    Line::from(vec![
+    let mut spans = vec![
         Span::styled(
-            format!("{old:>width$} {new:>width$} "),
-            Style::default().fg(Color::DarkGray),
+            format!("{old:>number_width$} {new:>number_width$} "),
+            Style::default().fg(theme.dim),
         ),
-        Span::styled(format!("{sign} {text}"), style),
-    ])
+        Span::styled(format!("{sign} "), Style::default().fg(foreground)),
+        Span::styled(text, Style::default().fg(theme.text)),
+    ];
+    pad_spans(&mut spans, width, Style::default());
+
+    Line::from(spans).style(Style::default().bg(background))
 }
 
 fn number_width(diff: &FileDiff) -> usize {
