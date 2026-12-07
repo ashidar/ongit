@@ -197,6 +197,7 @@ pub struct App {
     pub hover_menu: Option<usize>,
     pub hover_title: Option<TitleAction>,
     pub hover_commit: Option<CommitAction>,
+    pub hover_commit_input: bool,
     pub commit_options_open: bool,
     pub commit_options_cursor: usize,
     pub hover_commit_option: Option<usize>,
@@ -259,6 +260,7 @@ impl App {
             hover_menu: None,
             hover_title: None,
             hover_commit: None,
+            hover_commit_input: false,
             commit_options_open: false,
             commit_options_cursor: 0,
             hover_commit_option: None,
@@ -434,6 +436,7 @@ impl App {
         self.hover_menu = None;
         self.hover_title = None;
         self.hover_commit = None;
+        self.hover_commit_input = false;
         self.hover_commit_option = None;
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.should_quit = true;
@@ -1240,6 +1243,7 @@ impl App {
             .iter()
             .find(|(rect, _)| rect.contains(position))
             .map(|(_, index)| *index);
+        self.hover_commit_input = self.hits.commit_input.contains(position);
         self.hover_commit = if self.hits.commit_button.contains(position) {
             Some(CommitAction::Commit)
         } else if self.hits.commit_chevron.contains(position) {

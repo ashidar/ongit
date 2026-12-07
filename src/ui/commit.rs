@@ -3,9 +3,9 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, CommitAction};
@@ -59,13 +59,22 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 }
 
 fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+    let border = if app.editing {
+        theme.accent
+    } else if app.hover_commit_input {
+        theme.border_hover
+    } else {
+        theme.panel_border
+    };
+    let background = if app.editing {
+        theme.input_bg_focus
+    } else {
+        theme.input_bg
+    };
     let block = Block::bordered()
-        .border_style(Style::default().fg(if app.editing {
-            theme.accent
-        } else {
-            theme.panel_border
-        }))
-        .style(Style::default().bg(theme.input_bg));
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border))
+        .style(Style::default().bg(background));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.width < 3 || inner.height == 0 {
@@ -126,10 +135,9 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     for (index, ch) in flat.iter().enumerate().take(end).skip(start) {
         if app.editing && index == cursor_flat {
             spans.push(Span::styled(
-                ch.to_string(),
+                "│",
                 Style::default()
-                    .fg(Color::Black)
-                    .bg(theme.accent)
+                    .fg(theme.accent)
                     .add_modifier(Modifier::BOLD),
             ));
         } else {
@@ -141,12 +149,22 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     }
     if app.editing && cursor_flat >= flat.len() {
         spans.push(Span::styled(
-            " ",
-            Style::default().fg(Color::Black).bg(theme.accent),
+            "│",
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
         ));
     }
 
     frame.render_widget(Paragraph::new(Line::from(spans)), inner);
+
+    if app.editing && app.message.is_empty() && inner.width > 12 {
+        frame.render_widget(
+            Paragraph::new(Span::styled("↵ commit", Style::default().fg(theme.dim)))
+                .alignment(Alignment::Right),
+            inner,
+        );
+    }
 }
 
 fn draw_button(
