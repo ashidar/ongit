@@ -4,11 +4,11 @@ English | [日本語](README.ja.md)
 
 VS Code's Source Control view, in your terminal.
 
+![inlinegit demo](docs/demo.gif)
+
 inlinegit is a TUI for everyday git work: see staged and unstaged changes, read
 diffs, stage files, hunks or individual lines, and commit — without leaving the
 keyboard.
-
-![inlinegit Source Control view](docs/screenshot-changes.png)
 
 Status: `0.1` (macOS). The Source Control view is split into **Repositories**,
 **Changes** and **Graph** sections like modern editors. Reading status and diffs,
@@ -16,6 +16,19 @@ inline and side-by-side diff views, file/hunk/line staging, unstaging,
 discarding, committing with hooks, and browsing commit history are implemented.
 Remote sync, branch management, stashes and conflict resolution are planned for
 later releases; file history/blame is not implemented yet.
+
+## Why not lazygit?
+
+- **It is a Source Control view, not a git client.** lazygit is built around
+  panels for branches, stashes and rebases; inlinegit covers the editor
+  workflow — changes, diffs, staging, commits. Reach for lazygit when you need
+  the rest.
+- **Diffs are the main surface.** Changes are read per file, inline or
+  side-by-side, with an overview ruler, so you can see the change before you
+  stage it.
+- **Stage by line, not by file.** Select lines with `v` and inlinegit builds a
+  minimal patch, while commit hooks, filters and credential helpers still run
+  through the `git` CLI.
 
 ## Install
 

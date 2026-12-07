@@ -1,0 +1,5 @@
+# Configuration used by docs/demo.tape while recording docs/demo.gif.
+# It keeps the recording independent of the local ~/.config/inlinegit.
+
+diff_mode = "inline"
+sidebar_width = 30
