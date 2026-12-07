@@ -18,9 +18,9 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
 
-    let input = Rect { height: 1, ..area };
+    let input = Rect { height: 3, ..area };
     let buttons = Rect {
-        y: area.y + 1,
+        y: area.y + 3,
         height: 1,
         ..area
     };
@@ -59,30 +59,24 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 }
 
 fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
-    frame.render_widget(
-        Block::default().style(Style::default().bg(theme.input_bg)),
-        area,
-    );
-    if area.width < 3 {
+    let block = Block::bordered()
+        .border_style(Style::default().fg(if app.editing {
+            theme.accent
+        } else {
+            theme.panel_border
+        }))
+        .style(Style::default().bg(theme.input_bg));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    if inner.width < 3 || inner.height == 0 {
         return;
     }
 
-    if app.editing {
-        frame.render_widget(
-            Block::default().style(Style::default().bg(theme.accent)),
-            Rect {
-                x: area.x,
-                y: area.y,
-                width: 1,
-                height: 1,
-            },
-        );
-    }
-
     let inner = Rect {
-        x: area.x + 1,
-        width: area.width.saturating_sub(2),
-        ..area
+        x: inner.x + 1,
+        width: inner.width.saturating_sub(2),
+        height: 1,
+        ..inner
     };
 
     if app.message.is_empty() && !app.editing {
