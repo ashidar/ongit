@@ -6,7 +6,7 @@ use ratatui::layout::{Alignment, Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::{App, CommitAction};
 use crate::ui::pad_spans;
@@ -104,16 +104,20 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let chars: Vec<char> = app.message.text().chars().collect();
     let cursor = app.message.cursor().min(chars.len());
     let mut flat = Vec::with_capacity(chars.len() + 2);
-    let mut cursor_flat = flat.len();
+    let mut widths = Vec::with_capacity(chars.len() + 2);
+    let mut cursor_flat = 0usize;
     for (index, ch) in chars.iter().enumerate() {
         if index == cursor {
             cursor_flat = flat.len();
         }
         if *ch == '\n' {
             flat.push(' ');
+            widths.push(1);
             flat.push('↵');
+            widths.push(1);
         } else {
             flat.push(*ch);
+            widths.push(UnicodeWidthChar::width(*ch).unwrap_or(0).max(1));
         }
     }
     if cursor == chars.len() {
@@ -121,17 +125,30 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     }
 
     let width = inner.width as usize;
-    let start = cursor_flat.saturating_sub(width.saturating_sub(1));
+    let cursor_width: usize = widths.iter().take(cursor_flat).sum();
+    let mut start = 0usize;
+    if cursor_width >= width {
+        let target = cursor_width + 1 - width;
+        let mut accumulated = 0usize;
+        while start < flat.len() && accumulated < target {
+            accumulated += widths[start];
+            start += 1;
+        }
+    }
+    let ellipsis = usize::from(start > 0);
+    let available = width.saturating_sub(ellipsis);
+    let start_width: usize = widths.iter().take(start).sum();
+    let mut used = 0usize;
+    let mut end = start;
+    while end < flat.len() && used + widths[end] <= available {
+        used += widths[end];
+        end += 1;
+    }
+
     let mut spans = Vec::new();
-    let visible = if start > 0 {
-        width.saturating_sub(1)
-    } else {
-        width
-    };
-    if start > 0 {
+    if ellipsis > 0 {
         spans.push(Span::styled("…", Style::default().fg(theme.dim)));
     }
-    let end = (start + visible).min(flat.len());
     for ch in flat.iter().take(end).skip(start) {
         spans.push(Span::styled(
             ch.to_string(),
@@ -150,9 +167,8 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     }
 
     if app.editing {
-        let ellipsis = usize::from(start > 0);
-        let column = ellipsis + cursor_flat.saturating_sub(start);
-        let column = column.min(inner.width.saturating_sub(1) as usize);
+        let column = ellipsis + cursor_width.saturating_sub(start_width);
+        let column = column.min(width.saturating_sub(1));
         frame.set_cursor_position(Position::new(inner.x + column as u16, inner.y));
     }
 }
