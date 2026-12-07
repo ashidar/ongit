@@ -61,7 +61,7 @@ inlinegit ~/src/app  # or a specific path
 | `j` / `k`, `↑` / `↓` | move selection / diff cursor |
 | `g` / `G` | first / last |
 | `PgUp` / `PgDn` | page |
-| `tab`, `h` / `l` | switch focus between list and diff |
+| `tab`, `h` / `l` | sidebar → diff → commit message |
 | `space` | stage / unstage the file, hunk or selected lines |
 | `v` | start a line-range selection in the diff |
 | `d` | discard working tree changes (asks first) |
@@ -74,6 +74,12 @@ inlinegit ~/src/app  # or a specific path
 | `L` | git command log |
 | `?` | help |
 | `q`, `Ctrl+C` | quit |
+
+The layout is also mouse-aware: click a file to show its diff, click
+`Stage Hunk` on a hunk header, click the message box to type, or click `✓` to
+commit. The scroll wheel moves through the list and the diff. (Terminal text
+selection usually still works with the terminal's modifier key, e.g. Option on
+macOS.)
 
 Untracked files are shown as all-added hunks. Discarding an untracked file
 moves it to the macOS Trash rather than deleting it outright.

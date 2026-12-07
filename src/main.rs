@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use anyhow::Context;
 use clap::Parser;
+use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use ratatui::crossterm::execute;
 
 use inlinegit::app;
 use inlinegit::config::Config;
@@ -23,7 +25,19 @@ fn main() -> anyhow::Result<()> {
     let config = Config::load();
 
     let mut terminal = ratatui::init();
+
+    if let Err(err) = execute!(std::io::stdout(), EnableMouseCapture) {
+        eprintln!("inlinegit: mouse support unavailable: {err}");
+    }
+    let previous_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = execute!(std::io::stdout(), DisableMouseCapture);
+        previous_hook(info);
+    }));
+
     let result = app::run(&mut terminal, repo, config);
+
+    let _ = execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
     result
 }

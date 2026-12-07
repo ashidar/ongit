@@ -12,6 +12,8 @@ use ratatui::widgets::Paragraph;
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = app.theme.clone();
     app.list_view_height = area.height as usize;
+    app.hits.list = area;
+    app.hits.rows.clear();
 
     if app.items.is_empty() {
         let mut spans = vec![
@@ -31,6 +33,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 
     let width = area.width as usize;
     let mut lines: Vec<Line> = Vec::new();
+    let mut row_lines: Vec<(usize, usize)> = Vec::new();
     let mut selected_line = 0usize;
     let mut item_index = 0usize;
 
@@ -46,6 +49,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
             if selected {
                 selected_line = lines.len();
             }
+            row_lines.push((lines.len(), item_index));
             lines.push(file_row(change, group, selected, width, &theme, app.focus));
             item_index += 1;
         }
@@ -60,6 +64,24 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         }
         let max_offset = lines.len().saturating_sub(height);
         app.list_offset = app.list_offset.min(max_offset);
+    }
+
+    for (line, item) in row_lines {
+        if line < app.list_offset || line >= app.list_offset + height.max(1) {
+            continue;
+        }
+        let y = area.y + (line - app.list_offset) as u16;
+        if y < area.y + area.height {
+            app.hits.rows.push((
+                Rect {
+                    x: area.x,
+                    y,
+                    width: area.width,
+                    height: 1,
+                },
+                item,
+            ));
+        }
     }
 
     frame.render_widget(

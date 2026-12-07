@@ -15,7 +15,7 @@ inlinegit — keys
   j / k, Up / Down   move selection / diff cursor
   g / G              jump to first / last
   PgUp / PgDn        page up / down
-  tab, h / l         switch focus between sidebar and diff
+  tab, h / l         sidebar → diff → commit message (and back)
   space              stage / unstage file, hunk or selected lines
   v                  select a line range in the diff (space to apply)
   d                  discard working tree changes (asks first)
@@ -28,6 +28,13 @@ inlinegit — keys
   L                  git command log
   ?                  this help
   q, Ctrl+C          quit
+
+mouse
+  click a file       select it and show its diff
+  click Stage Hunk   stage / unstage that hunk
+  click the message  place the cursor in the commit message
+  click ✓            commit
+  scroll wheel       move through the list / diff
 ";
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {

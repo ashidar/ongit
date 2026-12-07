@@ -30,6 +30,9 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 
     let content = rows[2];
     app.diff_view_height = content.height as usize;
+    app.hits.diff = content;
+    app.hits.hunks.clear();
+    app.hits.hunk_actions.clear();
 
     if let Some(error) = &app.diff_error {
         frame.render_widget(
@@ -88,8 +91,13 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         "Stage Hunk"
     };
 
+    let action_width = UnicodeWidthStr::width(action) + 1;
+    let mut hunk_lines: Vec<(usize, usize)> = Vec::new();
     let mut lines = Vec::with_capacity(app.diff_rows.len());
     for (index, row) in app.diff_rows.iter().enumerate() {
+        if let DiffRow::Hunk(hunk) = *row {
+            hunk_lines.push((index, hunk));
+        }
         let mut line = match *row {
             DiffRow::Mode => {
                 let mut spans = vec![Span::styled(
@@ -132,6 +140,33 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         }
         let max_offset = lines.len().saturating_sub(height);
         app.diff_offset = app.diff_offset.min(max_offset);
+
+        for (line, hunk) in hunk_lines {
+            if line < app.diff_offset || line >= app.diff_offset + height {
+                continue;
+            }
+            let y = content.y + (line - app.diff_offset) as u16;
+            app.hits.hunks.push((
+                Rect {
+                    x: content.x,
+                    y,
+                    width: content.width,
+                    height: 1,
+                },
+                hunk,
+            ));
+            if content.width as usize > action_width + 2 {
+                app.hits.hunk_actions.push((
+                    Rect {
+                        x: content.x + content.width - action_width as u16,
+                        y,
+                        width: action_width as u16,
+                        height: 1,
+                    },
+                    hunk,
+                ));
+            }
+        }
     }
 
     frame.render_widget(

@@ -8,7 +8,11 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::event::{
+    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+    MouseEventKind,
+};
+use ratatui::layout::{Position, Rect};
 
 use crate::config::Config;
 use crate::git::Repo;
@@ -99,6 +103,18 @@ impl Confirm {
     }
 }
 
+/// Areas recorded during rendering so mouse events can be routed.
+#[derive(Debug, Default)]
+pub struct HitAreas {
+    pub commit_input: Rect,
+    pub commit_button: Rect,
+    pub list: Rect,
+    pub rows: Vec<(Rect, usize)>,
+    pub diff: Rect,
+    pub hunks: Vec<(Rect, usize)>,
+    pub hunk_actions: Vec<(Rect, usize)>,
+}
+
 #[derive(Debug)]
 pub struct Toast {
     pub text: String,
@@ -134,6 +150,7 @@ pub struct App {
     pub amend: bool,
     pub toast: Option<Toast>,
     pub should_quit: bool,
+    pub hits: HitAreas,
     fs: Option<FsWatcher>,
     fs_pending: bool,
     fs_last_event: Instant,
@@ -168,6 +185,7 @@ impl App {
             amend: false,
             toast: None,
             should_quit: false,
+            hits: HitAreas::default(),
             fs: None,
             fs_pending: false,
             fs_last_event: Instant::now(),
@@ -329,12 +347,16 @@ impl App {
                 self.overlay_offset = 0;
             }
             KeyCode::Char('r') => self.refresh(),
-            KeyCode::Tab => {
-                self.focus = match self.focus {
-                    Focus::Changes => Focus::Diff,
-                    Focus::Diff => Focus::Changes,
-                };
-            }
+            KeyCode::Tab => match self.focus {
+                Focus::Changes => {
+                    if self.diff.is_some() || self.diff_error.is_some() {
+                        self.focus = Focus::Diff;
+                    } else {
+                        self.editing = true;
+                    }
+                }
+                Focus::Diff => self.editing = true,
+            },
             KeyCode::Char('h') | KeyCode::Left => self.focus = Focus::Changes,
             KeyCode::Char('l') | KeyCode::Right => {
                 if self.diff.is_some() || self.diff_error.is_some() {
@@ -368,6 +390,10 @@ impl App {
 
         match key.code {
             KeyCode::Esc => self.editing = false,
+            KeyCode::Tab => {
+                self.editing = false;
+                self.focus = Focus::Changes;
+            }
             KeyCode::Enter if alt || shift => self.message.insert_newline(),
             KeyCode::Enter => self.commit(),
             KeyCode::Char('u') if control => self.message.clear(),
@@ -836,6 +862,108 @@ impl App {
             .map(|anchor| (anchor.min(self.diff_cursor), anchor.max(self.diff_cursor)))
     }
 
+    pub fn on_mouse(&mut self, mouse: MouseEvent) {
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => self.on_click(mouse.column, mouse.row),
+            MouseEventKind::ScrollUp => self.on_scroll(mouse.column, mouse.row, -3),
+            MouseEventKind::ScrollDown => self.on_scroll(mouse.column, mouse.row, 3),
+            _ => {}
+        }
+    }
+
+    fn on_click(&mut self, column: u16, row: u16) {
+        let position = Position::new(column, row);
+
+        if self.hits.commit_button.contains(position) {
+            if self.message.is_empty() && !self.amend {
+                self.editing = true;
+            } else {
+                self.editing = true;
+                self.commit();
+            }
+            return;
+        }
+        if self.hits.commit_input.contains(position) {
+            self.editing = true;
+            return;
+        }
+
+        let row_hit = self
+            .hits
+            .rows
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
+        if let Some(index) = row_hit {
+            self.editing = false;
+            self.focus = Focus::Changes;
+            if index != self.cursor {
+                self.cursor = index;
+                self.reload_diff();
+            }
+            return;
+        }
+
+        let action_hit = self
+            .hits
+            .hunk_actions
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, hunk)| *hunk);
+        if let Some(hunk) = action_hit {
+            self.focus_hunk(hunk);
+            self.apply_diff_action();
+            return;
+        }
+
+        let hunk_hit = self
+            .hits
+            .hunks
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, hunk)| *hunk);
+        if let Some(hunk) = hunk_hit {
+            self.focus_hunk(hunk);
+            return;
+        }
+
+        if self.hits.diff.contains(position) {
+            self.focus = Focus::Diff;
+            self.editing = false;
+            let line = app_line_at(&self.hits, self.diff_offset, row, &self.diff_rows);
+            if let Some(line) = line {
+                self.diff_cursor = line;
+                self.diff_anchor = None;
+            }
+        }
+    }
+
+    fn focus_hunk(&mut self, hunk: usize) {
+        self.editing = false;
+        self.focus = Focus::Diff;
+        self.diff_anchor = None;
+        if let Some(index) = self
+            .diff_rows
+            .iter()
+            .position(|row| matches!(row, DiffRow::Hunk(index) if *index == hunk))
+        {
+            self.diff_cursor = index;
+        }
+    }
+
+    fn on_scroll(&mut self, column: u16, row: u16, delta: isize) {
+        let position = Position::new(column, row);
+        if self.hits.diff.contains(position) {
+            self.focus = Focus::Diff;
+            self.editing = false;
+            self.move_cursor(delta);
+        } else if self.hits.list.contains(position) {
+            self.focus = Focus::Changes;
+            self.editing = false;
+            self.move_cursor(delta.signum());
+        }
+    }
+
     pub fn set_error(&mut self, text: String) {
         self.toast = Some(Toast {
             text,
@@ -880,10 +1008,13 @@ pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result
         terminal.draw(|frame| ui::draw(frame, &mut app))?;
 
         if event::poll(Duration::from_millis(250))?
-            && let Event::Key(key) = event::read()?
-            && key.kind == KeyEventKind::Press
+            && let event = event::read()?
         {
-            app.on_key(key)?;
+            match event {
+                Event::Key(key) if key.kind == KeyEventKind::Press => app.on_key(key)?,
+                Event::Mouse(mouse) => app.on_mouse(mouse),
+                _ => {}
+            }
         }
 
         app.tick();
@@ -892,6 +1023,14 @@ pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result
         }
     }
     Ok(())
+}
+
+fn app_line_at(hits: &HitAreas, offset: usize, row: u16, rows: &[DiffRow]) -> Option<usize> {
+    if row < hits.diff.y {
+        return None;
+    }
+    let index = offset + usize::from(row - hits.diff.y);
+    (index < rows.len()).then_some(index)
 }
 
 fn first_line(text: &str) -> String {

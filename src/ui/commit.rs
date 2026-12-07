@@ -11,20 +11,32 @@ use crate::app::App;
 use crate::ui::theme::Theme;
 use unicode_width::UnicodeWidthStr;
 
-pub fn render(frame: &mut Frame, area: Rect, app: &App) {
+pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = app.theme.clone();
     if area.height < 3 {
         return;
     }
 
     if area.width < 20 {
+        app.hits.commit_input = area;
         render_input(frame, area, app, &theme);
         return;
     }
 
     let columns = Layout::horizontal([Constraint::Min(10), Constraint::Length(4)]).split(area);
+    app.hits.commit_input = columns[0];
+    app.hits.commit_button = button_rect(columns[1]);
     render_input(frame, columns[0], app, &theme);
-    render_button(frame, columns[1], app, &theme);
+    render_button(frame, app.hits.commit_button, app, &theme);
+}
+
+fn button_rect(area: Rect) -> Rect {
+    Rect {
+        x: area.x,
+        y: area.y + area.height.saturating_sub(3) / 2,
+        width: area.width.min(4),
+        height: 3,
+    }
 }
 
 fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
@@ -116,7 +128,7 @@ fn placeholder(app: &App, width: usize) -> String {
         .unwrap_or_default()
 }
 
-fn render_button(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+fn render_button(frame: &mut Frame, rect: Rect, app: &App, theme: &Theme) {
     let enabled = !app.staged.is_empty() || app.amend;
     let background = if enabled {
         theme.accent
@@ -129,12 +141,6 @@ fn render_button(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         theme.dim
     };
 
-    let rect = Rect {
-        x: area.x,
-        y: area.y + area.height.saturating_sub(3) / 2,
-        width: area.width.min(4),
-        height: 3,
-    };
     frame.render_widget(
         Block::default().style(Style::default().bg(background)),
         rect,

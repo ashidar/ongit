@@ -21,6 +21,7 @@ use crate::app::App;
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
     let theme = app.theme.clone();
+    app.hits = crate::app::HitAreas::default();
 
     frame.render_widget(
         Block::default().style(Style::default().bg(theme.editor_bg)),
