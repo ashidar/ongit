@@ -522,6 +522,161 @@ fn partial_unstaging_and_discarding_selected_lines() {
     assert!(!contents.contains("new"), "contents: {contents}");
 }
 
+fn bare_remote(fixture: &Fixture) -> TempDir {
+    let remote = TempDir::new().expect("remote dir");
+    let output = Command::new("git")
+        .args(["init", "--bare", "-q"])
+        .arg(remote.path())
+        .output()
+        .expect("init bare remote");
+    assert!(output.status.success());
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(remote.path())
+        .args(["symbolic-ref", "HEAD", "refs/heads/main"])
+        .output()
+        .expect("set bare HEAD");
+    assert!(output.status.success());
+    fixture.git(&[
+        "remote",
+        "add",
+        "origin",
+        remote.path().to_str().expect("utf-8 path"),
+    ]);
+    fixture.git(&["push", "-q", "-u", "origin", "main"]);
+    remote
+}
+
+#[test]
+fn fetch_updates_remote_tracking_branch() {
+    let fixture = Fixture::new();
+    fixture.write("file.txt", "one\n");
+    fixture.commit("initial");
+    let remote = bare_remote(&fixture);
+
+    let clone = TempDir::new().expect("clone dir");
+    let output = Command::new("git")
+        .args(["clone", "-q"])
+        .arg(remote.path())
+        .arg(clone.path())
+        .output()
+        .expect("clone");
+    assert!(output.status.success());
+    let clone = clone.path();
+    Command::new("git")
+        .arg("-C")
+        .arg(clone)
+        .args(["config", "user.name", "other"])
+        .output()
+        .unwrap();
+    Command::new("git")
+        .arg("-C")
+        .arg(clone)
+        .args(["config", "user.email", "other@example.com"])
+        .output()
+        .unwrap();
+    std::fs::write(clone.join("file.txt"), "two\n").unwrap();
+    Command::new("git")
+        .arg("-C")
+        .arg(clone)
+        .args(["commit", "-q", "-am", "second"])
+        .output()
+        .unwrap();
+    Command::new("git")
+        .arg("-C")
+        .arg(clone)
+        .args(["push", "-q", "origin", "main"])
+        .output()
+        .unwrap();
+
+    let repo = fixture.repo();
+    ops::fetch(&repo).expect("fetch");
+    let local = repo
+        .read(&["rev-parse", "origin/main"])
+        .expect("remote ref");
+    let other = Command::new("git")
+        .arg("-C")
+        .arg(clone)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .expect("other head");
+    assert_eq!(local, other.stdout);
+    let status = Status::load(&repo).expect("status");
+    assert_eq!(status.branch.behind, 1);
+}
+
+#[test]
+fn pull_fast_forwards_the_current_branch() {
+    let fixture = Fixture::new();
+    fixture.write("file.txt", "one\n");
+    fixture.commit("initial");
+    let remote = bare_remote(&fixture);
+
+    let clone = TempDir::new().expect("clone dir");
+    Command::new("git")
+        .args(["clone", "-q"])
+        .arg(remote.path())
+        .arg(clone.path())
+        .output()
+        .expect("clone");
+    Command::new("git")
+        .arg("-C")
+        .arg(clone.path())
+        .args(["config", "user.name", "other"])
+        .output()
+        .unwrap();
+    Command::new("git")
+        .arg("-C")
+        .arg(clone.path())
+        .args(["config", "user.email", "other@example.com"])
+        .output()
+        .unwrap();
+    std::fs::write(clone.path().join("file.txt"), "two\n").unwrap();
+    Command::new("git")
+        .arg("-C")
+        .arg(clone.path())
+        .args(["commit", "-q", "-am", "second"])
+        .output()
+        .unwrap();
+    Command::new("git")
+        .arg("-C")
+        .arg(clone.path())
+        .args(["push", "-q", "origin", "main"])
+        .output()
+        .unwrap();
+
+    let repo = fixture.repo();
+    ops::pull(&repo).expect("pull");
+    assert_eq!(
+        std::fs::read_to_string(fixture.root.join("file.txt")).unwrap(),
+        "two\n"
+    );
+    let status = Status::load(&repo).expect("status");
+    assert_eq!(status.branch.behind, 0);
+}
+
+#[test]
+fn push_sends_the_current_branch_upstream() {
+    let fixture = Fixture::new();
+    fixture.write("file.txt", "one\n");
+    fixture.commit("initial");
+    let remote = bare_remote(&fixture);
+
+    fixture.write("file.txt", "two\n");
+    fixture.commit("second");
+    let repo = fixture.repo();
+    ops::push(&repo).expect("push");
+
+    let local = repo.read(&["rev-parse", "HEAD"]).expect("local head");
+    let pushed = Command::new("git")
+        .arg("-C")
+        .arg(remote.path())
+        .args(["rev-parse", "main"])
+        .output()
+        .expect("remote head");
+    assert_eq!(local, pushed.stdout);
+}
+
 #[test]
 fn graph_lists_commits_and_commit_detail_includes_patch() {
     let fixture = Fixture::new();

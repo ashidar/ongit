@@ -13,16 +13,19 @@ pub mod status;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 
 /// A discovered git repository.
-#[derive(Debug)]
+///
+/// Cloning a `Repo` is cheap and shares the command log, so background jobs
+/// can use their own handle while the UI keeps recording to the same history.
+#[derive(Debug, Clone)]
 pub struct Repo {
     root: PathBuf,
     git_dir: PathBuf,
-    log: Mutex<VecDeque<String>>,
+    log: Arc<Mutex<VecDeque<String>>>,
 }
 
 impl Repo {
@@ -63,7 +66,7 @@ impl Repo {
         Ok(Self {
             root,
             git_dir,
-            log: Mutex::new(VecDeque::new()),
+            log: Arc::new(Mutex::new(VecDeque::new())),
         })
     }
 
@@ -83,11 +86,18 @@ impl Repo {
     /// from rewriting the index, which would otherwise feed our own file
     /// watcher and cause refresh loops.
     pub fn run(&self, args: &[&str]) -> Result<Output> {
+        self.run_with_env(args, &[])
+    }
+
+    /// Like [`Repo::run`], with extra environment variables. Used by network
+    /// commands, which must never wait for terminal input or an editor.
+    pub fn run_with_env(&self, args: &[&str], env: &[(&str, &str)]) -> Result<Output> {
         let output = Command::new("git")
             .arg("-C")
             .arg(&self.root)
             .args(args)
             .env("GIT_OPTIONAL_LOCKS", "0")
+            .envs(env.iter().copied())
             .stdin(Stdio::null())
             .output()
             .with_context(|| format!("failed to run `git {}`", args.join(" ")))?;

@@ -26,6 +26,7 @@ inlinegit — keys
   enter              commit while editing the message
   alt+enter          newline in the commit message
   up / down          move between message lines while editing
+  f / p / P          fetch / pull / push
   r                  refresh status
   L                  git command log
   ?                  this help

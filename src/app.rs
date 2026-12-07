@@ -2,7 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -76,6 +77,46 @@ pub enum TitleAction {
 pub enum Overlay {
     Help,
     Log,
+}
+
+/// Remote operations run off the UI thread so a slow network never freezes
+/// the interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncKind {
+    Fetch,
+    Pull,
+    Push,
+}
+
+impl SyncKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            SyncKind::Fetch => "Fetch",
+            SyncKind::Pull => "Pull",
+            SyncKind::Push => "Push",
+        }
+    }
+
+    pub fn present(self) -> &'static str {
+        match self {
+            SyncKind::Fetch => "fetching",
+            SyncKind::Pull => "pulling",
+            SyncKind::Push => "pushing",
+        }
+    }
+
+    fn run(self, repo: &Repo) -> Result<String> {
+        match self {
+            SyncKind::Fetch => ops::fetch(repo),
+            SyncKind::Pull => ops::pull(repo),
+            SyncKind::Push => ops::push(repo),
+        }
+    }
+}
+
+pub struct SyncJob {
+    pub kind: SyncKind,
+    rx: Receiver<Result<String>>,
 }
 
 /// A rendered row in the diff pane. Used for cursor placement and selection.
@@ -157,6 +198,7 @@ pub struct App {
     pub config: Config,
     pub theme: Theme,
     pub status: Status,
+    pub sync: Option<SyncJob>,
     pub staged: Vec<Change>,
     pub changes: Vec<Change>,
     /// Flattened, navigable list: staged entries first, then working tree.
@@ -230,6 +272,7 @@ impl App {
         let graph_visible = config.show_graph;
         let mut app = Self {
             status,
+            sync: None,
             graph,
             graph_cursor,
             theme,
@@ -534,6 +577,9 @@ impl App {
                 self.overlay_offset = 0;
             }
             KeyCode::Char('r') => self.refresh(),
+            KeyCode::Char('f') => self.start_sync(SyncKind::Fetch),
+            KeyCode::Char('p') => self.start_sync(SyncKind::Pull),
+            KeyCode::Char('P') => self.start_sync(SyncKind::Push),
             KeyCode::Char('m') => {
                 self.menu_open = true;
                 self.menu_cursor = 0;
@@ -1666,6 +1712,43 @@ impl App {
         }
     }
 
+    fn start_sync(&mut self, kind: SyncKind) {
+        if let Some(job) = &self.sync {
+            self.set_info(format!("{} is still running", job.kind.label()));
+            return;
+        }
+        let repo = self.repo.clone();
+        let (tx, rx) = channel();
+        thread::spawn(move || {
+            let _ = tx.send(kind.run(&repo));
+        });
+        self.sync = Some(SyncJob { kind, rx });
+    }
+
+    fn poll_sync(&mut self) {
+        let outcome = self.sync.as_ref().map(|job| (job.kind, job.rx.try_recv()));
+        match outcome {
+            Some((kind, Ok(Ok(message)))) => {
+                self.sync = None;
+                self.refresh();
+                self.set_info(format!("{} — {message}", kind.label()));
+            }
+            Some((kind, Ok(Err(err)))) => {
+                self.sync = None;
+                self.set_error(format!(
+                    "{} failed: {} (L for the full log)",
+                    kind.label(),
+                    first_line(&err.to_string())
+                ));
+            }
+            Some((_, Err(TryRecvError::Disconnected))) => {
+                self.sync = None;
+                self.set_error("The git process ended unexpectedly".to_string());
+            }
+            Some((_, Err(TryRecvError::Empty))) | None => {}
+        }
+    }
+
     pub fn set_error(&mut self, text: String) {
         self.toast = Some(Toast {
             text,
@@ -1683,6 +1766,7 @@ impl App {
     }
 
     fn tick(&mut self) {
+        self.poll_sync();
         if let Some(watcher) = &self.fs
             && watcher.drain()
         {

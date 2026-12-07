@@ -95,6 +95,58 @@ pub fn last_commit_message(repo: &Repo) -> Result<String> {
     Ok(String::from_utf8_lossy(&raw).trim_end().to_string())
 }
 
+/// Environment shared by commands that talk to a remote. A TUI has no
+/// terminal to prompt on and no editor to open, so git should fail cleanly
+/// instead of waiting forever.
+const NETWORK_ENV: &[(&str, &str)] = &[
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GIT_EDITOR", "true"),
+    ("GIT_MERGE_AUTOEDIT", "no"),
+];
+
+/// Fetch from the default remote and return a short, human-readable summary.
+pub fn fetch(repo: &Repo) -> Result<String> {
+    let output = network(repo, &["fetch"])?;
+    Ok(summarize(&output, "Already up to date"))
+}
+
+/// Pull the current branch from its upstream. `--no-edit` keeps a merge
+/// commit from opening an editor.
+pub fn pull(repo: &Repo) -> Result<String> {
+    let output = network(repo, &["pull", "--no-edit"])?;
+    Ok(summarize(&output, "Already up to date"))
+}
+
+/// Push the current branch to its upstream.
+pub fn push(repo: &Repo) -> Result<String> {
+    let output = network(repo, &["push"])?;
+    Ok(summarize(&output, "Everything up-to-date"))
+}
+
+fn network(repo: &Repo, args: &[&str]) -> Result<std::process::Output> {
+    let output = repo.run_with_env(args, NETWORK_ENV)?;
+    if !output.status.success() {
+        bail!("{}", failure_text(&output));
+    }
+    Ok(output)
+}
+
+fn summarize(output: &std::process::Output, fallback: &str) -> String {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let text = if stdout.trim().is_empty() {
+        stderr.as_ref()
+    } else {
+        stdout.as_ref()
+    };
+    text.lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or(fallback)
+        .to_string()
+}
+
 fn run(repo: &Repo, args: &[&str]) -> Result<()> {
     let output = repo.run(args)?;
     if !output.status.success() {

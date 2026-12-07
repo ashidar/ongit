@@ -45,6 +45,12 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
     if app.status.branch.behind > 0 {
         spans.push(Span::raw(format!(" ↓{}", app.status.branch.behind)));
     }
+    if let Some(job) = &app.sync {
+        spans.push(Span::styled(
+            format!("  ⇅ {}…", job.kind.present()),
+            Style::default().fg(Color::Rgb(255, 215, 130)),
+        ));
+    }
 
     spans.push(Span::raw("    "));
     spans.push(Span::raw(format!("● {} staged", app.staged.len())));
@@ -64,7 +70,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
     } else if app.focus == Focus::Diff {
         "space stage hunk   v select lines   tab list "
     } else {
-        "space stage   d discard   c commit   ? help "
+        "space stage   c commit   f/p/P sync   ? help "
     };
     right_align(
         &mut spans,
