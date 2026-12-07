@@ -37,15 +37,16 @@ releases.
 
 ## Install
 
-A Homebrew tap is planned:
+Published through the project's Homebrew tap:
 
 ```sh
 brew install zer0/tap/inlinegit
 ```
 
-Until then, every release ships a universal (Apple Silicon + Intel) tarball and
-a ready-to-use formula. Download `inlinegit-<version>-universal-apple-darwin.tar.gz`
-and `inlinegit.rb` from the release, then:
+Every release ships a universal (Apple Silicon + Intel) tarball and a
+ready-to-use formula. Without the tap you can download
+`inlinegit-<version>-universal-apple-darwin.tar.gz` and `inlinegit.rb` from the
+release, then:
 
 ```sh
 brew install --formula ./inlinegit.rb
@@ -164,8 +165,26 @@ cargo clippy --all-targets -- -D warnings
 cargo run -- .
 ```
 
+### Releasing
+
 Releases are built by `.github/workflows/release.yml`: pushing a `v*` tag
 produces a universal macOS binary, checksums and a filled-in Homebrew formula.
+
+The workflow also updates the Homebrew tap when `TAP_TOKEN` is configured:
+
+1. Create `<owner>/homebrew-tap` (for example with `brew tap-new owner/tap`)
+   and push it to GitHub.
+2. Create a fine-grained token with **Contents: Read and write** on the tap
+   repository and store it as the `TAP_TOKEN` repository secret.
+3. Push a `v*` tag. The release is published first, then
+   `packaging/update-tap.sh` copies `Formula/inlinegit.rb` into the tap and
+   pushes the commit.
+
+If `TAP_TOKEN` is absent, the release still succeeds and the tap update is
+skipped with a log message. The tap repository is
+`<owner>/homebrew-tap`; set `TAP_REPOSITORY` in the workflow to use a different
+name. The formula's homepage and download URL are generated from the actual
+repository (`@REPOSITORY@` in `packaging/inlinegit.rb.in`).
 
 ## License
 

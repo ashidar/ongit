@@ -1,7 +1,7 @@
 class Inlinegit < Formula
   desc "VS Code-like source control in your terminal"
-  homepage "https://github.com/zer0/inlinegit"
-  url "https://github.com/zer0/inlinegit/releases/download/v@VERSION@/inlinegit-v@VERSION@-universal-apple-darwin.tar.gz"
+  homepage "https://github.com/@REPOSITORY@"
+  url "https://github.com/@REPOSITORY@/releases/download/v@VERSION@/inlinegit-v@VERSION@-universal-apple-darwin.tar.gz"
   sha256 "@SHA256@"
   license "MIT"
 
