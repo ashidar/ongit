@@ -7,7 +7,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::git::diff::{DiffLine, FileDiff, LineKind};
 use crate::ui::diff::{
-    RenderedRow, action_span, expand_tabs, gutter_glyph, hunk_line, number_width,
+    RenderedRow, action_span, expand_tabs, gap_row, gutter_glyph, hunk_line, number_width,
 };
 use crate::ui::pad_spans;
 use crate::ui::theme::Theme;
@@ -27,11 +27,14 @@ pub(crate) fn build(
     hunk_rows: &[usize],
     line_rows: &[Vec<usize>],
     mode_row: Option<usize>,
+    gaps: &[(usize, usize, usize)],
+    hover_gap: Option<usize>,
     staged: bool,
     can_stage_line: bool,
     hover: Option<usize>,
 ) -> Vec<RenderedRow> {
     let mut rows = Vec::new();
+    let mut gap_index = 0usize;
     let number_width = number_width(diff);
     let left_width = width.saturating_sub(1) / 2;
     let right_width = width.saturating_sub(1 + left_width);
@@ -48,16 +51,23 @@ pub(crate) fn build(
             diff: vec![row],
             hits: vec![(0, width, row)],
             actions: Vec::new(),
+            gap: None,
         });
     }
 
     for (hunk_index, hunk) in diff.hunks.iter().enumerate() {
+        while gap_index < gaps.len() && gaps[gap_index].0 == hunk_index {
+            let (_, hidden, line) = gaps[gap_index];
+            rows.push(gap_row(hidden, line, width, theme, hover_gap == Some(line)));
+            gap_index += 1;
+        }
         rows.push(RenderedRow {
             line: hunk_line(hunk, width, action, theme),
             hunk: Some(hunk_index),
             diff: vec![hunk_rows[hunk_index]],
             hits: Vec::new(),
             actions: Vec::new(),
+            gap: None,
         });
 
         let lines = &hunk.lines;
@@ -122,6 +132,12 @@ pub(crate) fn build(
                 }
             }
         }
+    }
+
+    while gap_index < gaps.len() {
+        let (_, hidden, line) = gaps[gap_index];
+        rows.push(gap_row(hidden, line, width, theme, hover_gap == Some(line)));
+        gap_index += 1;
     }
 
     rows
@@ -211,6 +227,7 @@ fn pair(
         diff,
         hits,
         actions,
+        gap: None,
     }
 }
 
@@ -281,6 +298,7 @@ fn note_row(text: &str, width: usize, diff_row: usize, theme: &Theme) -> Rendere
         diff: vec![diff_row],
         hits: vec![(0, width, diff_row)],
         actions: Vec::new(),
+        gap: None,
     }
 }
 
@@ -356,6 +374,8 @@ mod tests {
             &[0],
             &[vec![0, 1, 2, 3, 4]],
             None,
+            &[],
+            None,
             false,
             true,
             None,
@@ -400,6 +420,8 @@ mod tests {
             &theme,
             &[0],
             &[vec![0, 1, 2]],
+            None,
+            &[],
             None,
             false,
             true,

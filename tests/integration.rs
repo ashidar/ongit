@@ -137,6 +137,8 @@ fn working_tree_diff_has_expected_hunk() {
 
     let diff = diff::load(&repo, change, Side::Unstaged, 3).expect("diff");
     assert!(!diff.binary);
+    assert_eq!(diff.old_total, 2);
+    assert_eq!(diff.new_total, 2);
     assert_eq!(diff.hunks.len(), 1);
     let hunk = &diff.hunks[0];
     assert_eq!(hunk.old_start, 1);
@@ -211,6 +213,8 @@ fn untracked_file_is_synthesised_as_all_added() {
         .expect("entry");
 
     let diff = diff::load(&repo, change, Side::Unstaged, 3).expect("diff");
+    assert_eq!(diff.old_total, 0);
+    assert_eq!(diff.new_total, 2);
     assert_eq!(diff.hunks.len(), 1);
     let hunk = &diff.hunks[0];
     assert_eq!((hunk.old_count, hunk.new_count), (0, 2));

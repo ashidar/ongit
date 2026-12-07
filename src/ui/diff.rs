@@ -2,6 +2,8 @@
 //! stage actions, and VS Code's added/removed line backgrounds. Supports both
 //! inline and side-by-side layouts.
 
+use std::collections::BTreeSet;
+
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -27,6 +29,8 @@ pub(crate) struct RenderedRow {
     pub hits: Vec<(usize, usize, usize)>,
     /// Gutter stage buttons as (x offset, width, logical row index).
     pub actions: Vec<(usize, usize, usize)>,
+    /// A collapsed context gap: (hidden lines, first hidden line number).
+    pub gap: Option<(usize, usize)>,
 }
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
@@ -116,7 +120,20 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
 
-    let width = content.width as usize;
+    let has_change_lines = diff.hunks.iter().any(|hunk| {
+        hunk.lines
+            .iter()
+            .any(|line| matches!(line.kind, LineKind::Add | LineKind::Del))
+    });
+    let overview = has_change_lines
+        && !diff.binary
+        && (diff.old_total > 0 || diff.new_total > 0)
+        && content.width as usize >= 30;
+    let overview_width = if overview { 2 } else { 0 };
+    let width = (content.width as usize)
+        .saturating_sub(overview_width)
+        .max(1);
+    let gaps = diff_gaps(diff);
     let action = if app
         .current()
         .map(|(group, _)| group.staged())
@@ -151,6 +168,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
             &hunk_rows,
             &line_rows,
             mode_row,
+            &gaps,
+            app.hover_gap,
             staged,
             can_stage_line,
             hover_action,
@@ -165,6 +184,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
             &hunk_rows,
             &line_rows,
             mode_row,
+            &gaps,
             staged,
             can_stage_line,
         )
@@ -219,15 +239,15 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
                 Rect {
                     x: content.x,
                     y,
-                    width: content.width,
+                    width: width as u16,
                     height: 1,
                 },
                 hunk,
             ));
-            if content.width as usize > action_width + 2 {
+            if width > action_width + 2 {
                 app.hits.hunk_actions.push((
                     Rect {
-                        x: content.x + content.width - action_width as u16,
+                        x: content.x + width as u16 - action_width as u16,
                         y,
                         width: action_width as u16,
                         height: 1,
@@ -235,6 +255,19 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
                     hunk,
                 ));
             }
+        }
+
+        if let Some((hidden, line)) = row.gap {
+            app.hits.diff_gaps.push((
+                Rect {
+                    x: content.x,
+                    y,
+                    width: width as u16,
+                    height: 1,
+                },
+                hidden,
+                line,
+            ));
         }
 
         for (x, hit_width, diff_row) in &row.hits {
@@ -266,6 +299,16 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         Paragraph::new(lines).scroll((clamp_u16(app.diff_offset), 0)),
         content,
     );
+
+    if overview {
+        let strip = Rect {
+            x: content.x + width as u16,
+            y: content.y,
+            width: overview_width as u16,
+            height: content.height,
+        };
+        draw_overview(frame, strip, diff, &theme);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -278,11 +321,13 @@ fn inline_rows(
     hunk_rows: &[usize],
     line_rows: &[Vec<usize>],
     mode_row: Option<usize>,
+    gaps: &[(usize, usize, usize)],
     staged: bool,
     can_stage_line: bool,
 ) -> Vec<RenderedRow> {
     let number_width = number_width(diff);
     let mut rows = Vec::new();
+    let mut gap_index = 0usize;
 
     if let (Some(mode), Some(row)) = (&diff.mode_change, mode_row) {
         let mut spans = vec![Span::styled(
@@ -296,16 +341,29 @@ fn inline_rows(
             diff: vec![row],
             hits: vec![(0, width, row)],
             actions: Vec::new(),
+            gap: None,
         });
     }
 
     for (hunk_index, hunk) in diff.hunks.iter().enumerate() {
+        while gap_index < gaps.len() && gaps[gap_index].0 == hunk_index {
+            let (_, hidden, line) = gaps[gap_index];
+            rows.push(gap_row(
+                hidden,
+                line,
+                width,
+                theme,
+                app.hover_gap == Some(line),
+            ));
+            gap_index += 1;
+        }
         rows.push(RenderedRow {
             line: hunk_line(hunk, width, action, theme),
             hunk: Some(hunk_index),
             diff: vec![hunk_rows[hunk_index]],
             hits: Vec::new(),
             actions: Vec::new(),
+            gap: None,
         });
 
         for (line_index, line) in hunk.lines.iter().enumerate() {
@@ -322,8 +380,21 @@ fn inline_rows(
                 } else {
                     Vec::new()
                 },
+                gap: None,
             });
         }
+    }
+
+    while gap_index < gaps.len() {
+        let (_, hidden, line) = gaps[gap_index];
+        rows.push(gap_row(
+            hidden,
+            line,
+            width,
+            theme,
+            app.hover_gap == Some(line),
+        ));
+        gap_index += 1;
     }
 
     rows
@@ -334,6 +405,143 @@ pub(crate) fn gutter_glyph(kind: LineKind, staged: bool, can_stage_line: bool) -
         return None;
     }
     Some(if staged { '−' } else { '+' })
+}
+
+fn diff_gaps(diff: &FileDiff) -> Vec<(usize, usize, usize)> {
+    if diff.hunks.is_empty() {
+        return Vec::new();
+    }
+    let use_new = diff.new_total > 0 || diff.old_total == 0;
+    let total = if use_new {
+        diff.new_total
+    } else {
+        diff.old_total
+    };
+    if total == 0 {
+        return Vec::new();
+    }
+
+    let mut gaps = Vec::new();
+    let mut previous_end = 0usize;
+    for (index, hunk) in diff.hunks.iter().enumerate() {
+        let start = if use_new {
+            hunk.new_start
+        } else {
+            hunk.old_start
+        } as usize;
+        let count = if use_new {
+            hunk.new_count
+        } else {
+            hunk.old_count
+        } as usize;
+        if start > previous_end + 1 {
+            gaps.push((index, start - previous_end - 1, previous_end + 1));
+        }
+        previous_end = start.saturating_add(count.saturating_sub(1));
+    }
+    if total > previous_end {
+        gaps.push((diff.hunks.len(), total - previous_end, previous_end + 1));
+    }
+    gaps
+}
+
+pub(crate) fn gap_row(
+    hidden: usize,
+    line: usize,
+    width: usize,
+    theme: &Theme,
+    hovered: bool,
+) -> RenderedRow {
+    RenderedRow {
+        line: gap_line(hidden, width, theme, hovered),
+        hunk: None,
+        diff: Vec::new(),
+        hits: Vec::new(),
+        actions: Vec::new(),
+        gap: Some((hidden, line)),
+    }
+}
+
+pub(crate) fn gap_line(hidden: usize, width: usize, theme: &Theme, hovered: bool) -> Line<'static> {
+    let suffix = if hidden == 1 { "line" } else { "lines" };
+    let text = format!("  ⋯ {hidden} {suffix} hidden — click to expand");
+    let style = if hovered {
+        Style::default().fg(theme.text).bg(theme.hover)
+    } else {
+        Style::default().fg(theme.dim)
+    };
+    let mut spans = vec![Span::styled(text, style)];
+    pad_spans(
+        &mut spans,
+        width,
+        Style::default().bg(if hovered {
+            theme.hover
+        } else {
+            theme.editor_bg
+        }),
+    );
+    Line::from(spans)
+}
+
+fn draw_overview(frame: &mut Frame, area: Rect, diff: &FileDiff, theme: &Theme) {
+    let height = area.height as usize;
+    if height == 0 {
+        return;
+    }
+
+    let mut deletions = BTreeSet::new();
+    let mut additions = BTreeSet::new();
+    for hunk in &diff.hunks {
+        for line in &hunk.lines {
+            match line.kind {
+                LineKind::Add => {
+                    if let Some(number) = line.new_no
+                        && diff.new_total > 0
+                    {
+                        additions.insert(overview_row(number, diff.new_total, height));
+                    }
+                }
+                LineKind::Del => {
+                    if let Some(number) = line.old_no
+                        && diff.old_total > 0
+                    {
+                        deletions.insert(overview_row(number, diff.old_total, height));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if deletions.is_empty() && additions.is_empty() {
+        return;
+    }
+
+    let mut lines = Vec::with_capacity(height);
+    for row in 0..height {
+        let left = if deletions.contains(&row) {
+            theme.removed_fg
+        } else {
+            theme.editor_bg
+        };
+        let right = if additions.contains(&row) {
+            theme.added_fg
+        } else {
+            theme.editor_bg
+        };
+        lines.push(Line::from(vec![
+            Span::styled(" ", Style::default().bg(left)),
+            Span::styled(" ", Style::default().bg(right)),
+        ]));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn overview_row(line: u32, total: usize, height: usize) -> usize {
+    if total == 0 || height == 0 {
+        return 0;
+    }
+    ((line as usize).saturating_sub(1) * height / total).min(height - 1)
 }
 
 fn draw_toolbar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, side_by_side: bool) {

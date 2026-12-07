@@ -132,6 +132,7 @@ pub struct HitAreas {
     pub hunk_actions: Vec<(Rect, usize)>,
     pub diff_lines: Vec<(Rect, usize)>,
     pub line_actions: Vec<(Rect, usize)>,
+    pub diff_gaps: Vec<(Rect, usize, usize)>,
     pub repositories_header: Rect,
     pub repositories_row: Rect,
     pub changes_header: Rect,
@@ -181,6 +182,8 @@ pub struct App {
     pub hits: HitAreas,
     pub hover_item: Option<usize>,
     pub hover_line_action: Option<usize>,
+    pub hover_gap: Option<usize>,
+    pub diff_context: u32,
     pub hover_graph: Option<usize>,
     pub graph: Graph,
     pub graph_cursor: usize,
@@ -246,6 +249,8 @@ impl App {
             hits: HitAreas::default(),
             hover_item: None,
             hover_line_action: None,
+            hover_gap: None,
+            diff_context: config.context_lines,
             hover_graph: None,
             graph_offset: 0,
             graph_view_height: 0,
@@ -409,7 +414,7 @@ impl App {
             return;
         }
 
-        match diff::load(&self.repo, &change, group.side(), self.config.context_lines) {
+        match diff::load(&self.repo, &change, group.side(), self.diff_context) {
             Ok(diff) => {
                 if diff.mode_change.is_some() {
                     self.diff_rows.push(DiffRow::Mode);
@@ -432,6 +437,7 @@ impl App {
     pub fn on_key(&mut self, key: KeyEvent) -> Result<()> {
         self.hover_item = None;
         self.hover_line_action = None;
+        self.hover_gap = None;
         self.hover_graph = None;
         self.hover_menu = None;
         self.hover_title = None;
@@ -1008,6 +1014,7 @@ impl App {
                     self.cursor = next;
                     self.show_commit = false;
                     self.commit_detail = None;
+                    self.diff_context = self.config.context_lines;
                     self.reload_diff();
                 }
                 self.ensure_cursor_visible();
@@ -1044,6 +1051,7 @@ impl App {
                     self.cursor = next;
                     self.show_commit = false;
                     self.commit_detail = None;
+                    self.diff_context = self.config.context_lines;
                     self.reload_diff();
                 }
                 self.ensure_cursor_visible();
@@ -1233,6 +1241,12 @@ impl App {
             .iter()
             .find(|(rect, _)| rect.contains(position))
             .map(|(_, index)| *index);
+        self.hover_gap = self
+            .hits
+            .diff_gaps
+            .iter()
+            .find(|(rect, _, _)| rect.contains(position))
+            .map(|(_, _, line)| *line);
         self.hover_graph = self
             .hits
             .graph_rows
@@ -1442,6 +1456,17 @@ impl App {
             return;
         }
 
+        let gap_hit = self
+            .hits
+            .diff_gaps
+            .iter()
+            .find(|(rect, _, _)| rect.contains(position))
+            .map(|(_, hidden, line)| (*hidden, *line));
+        if let Some((hidden, line)) = gap_hit {
+            self.expand_gap(hidden, line);
+            return;
+        }
+
         let action_hit = self
             .hits
             .line_actions
@@ -1466,6 +1491,7 @@ impl App {
             self.commit_detail = None;
             if index != self.cursor {
                 self.cursor = index;
+                self.diff_context = self.config.context_lines;
                 self.reload_diff();
             }
             return;
@@ -1510,6 +1536,44 @@ impl App {
                 self.diff_cursor = line;
                 self.diff_anchor = None;
             }
+        }
+    }
+
+    fn expand_gap(&mut self, hidden: usize, line: usize) {
+        self.diff_context = self
+            .diff_context
+            .saturating_add(hidden as u32)
+            .saturating_add(self.config.context_lines)
+            .min(100_000);
+        self.reload_diff();
+        self.focus = Focus::Diff;
+        self.scroll_to_line(line);
+    }
+
+    fn scroll_to_line(&mut self, line: usize) {
+        let Some(diff) = self.diff.as_ref() else {
+            return;
+        };
+        let mut target = None;
+        for (index, row) in self.diff_rows.iter().enumerate() {
+            if let DiffRow::Line {
+                hunk,
+                line: line_index,
+            } = *row
+            {
+                let number = diff.hunks[hunk].lines[line_index]
+                    .new_no
+                    .or(diff.hunks[hunk].lines[line_index].old_no)
+                    .unwrap_or(0);
+                if number as usize >= line {
+                    target = Some(index);
+                    break;
+                }
+            }
+        }
+        if let Some(index) = target {
+            self.diff_cursor = index;
+            self.diff_offset = index.saturating_sub(2);
         }
     }
 

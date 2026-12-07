@@ -51,6 +51,10 @@ pub struct FileDiff {
     pub binary: bool,
     pub mode_change: Option<String>,
     pub hunks: Vec<Hunk>,
+    /// Number of lines in the file on each side; used by the overview ruler
+    /// and the collapsed-context rows.
+    pub old_total: usize,
+    pub new_total: usize,
 }
 
 impl FileDiff {
@@ -99,7 +103,39 @@ pub fn load(repo: &Repo, change: &Change, side: Side, context: u32) -> Result<Fi
     if diff.old_path.is_none() {
         diff.old_path = change.orig_path.clone();
     }
+    let (old_total, new_total) = totals(repo, change, side);
+    diff.old_total = old_total;
+    diff.new_total = new_total;
     Ok(diff)
+}
+
+fn totals(repo: &Repo, change: &Change, side: Side) -> (usize, usize) {
+    match (change.kind, side) {
+        (Kind::Untracked, _) => (0, worktree_lines(repo, &change.path)),
+        (_, Side::Staged) => {
+            let old_path = change.orig_path.as_deref().unwrap_or(&change.path);
+            (
+                blob_lines(repo, &format!("HEAD:{old_path}")),
+                blob_lines(repo, &format!(":{}", change.path)),
+            )
+        }
+        (_, Side::Unstaged) => (
+            blob_lines(repo, &format!(":{}", change.path)),
+            worktree_lines(repo, &change.path),
+        ),
+    }
+}
+
+fn blob_lines(repo: &Repo, spec: &str) -> usize {
+    repo.read(&["show", spec])
+        .map(|bytes| String::from_utf8_lossy(&bytes).lines().count())
+        .unwrap_or(0)
+}
+
+fn worktree_lines(repo: &Repo, path: &str) -> usize {
+    fs::read(repo.root().join(path))
+        .map(|bytes| String::from_utf8_lossy(&bytes).lines().count())
+        .unwrap_or(0)
 }
 
 fn untracked(repo: &Repo, change: &Change) -> Result<FileDiff> {
@@ -125,6 +161,7 @@ fn untracked(repo: &Repo, change: &Change) -> Result<FileDiff> {
     }
 
     let text = String::from_utf8_lossy(&bytes);
+    diff.new_total = text.lines().count();
     let mut hunk = Hunk {
         old_start: 0,
         old_count: 0,

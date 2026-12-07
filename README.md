@@ -86,6 +86,10 @@ inlinegit ~/src/app  # or a specific path
 | `?` | help |
 | `q`, `Ctrl+C` | quit |
 
+Collapsed regions between hunks are shown as `⋯ N lines hidden` rows; click one
+to load more context around that area. A two-column overview ruler on the right
+edge maps deletions (left) and additions (right) across the whole file.
+
 The **Graph** section shows `git log --graph` for all refs. Move through it
 with `j` / `k` (or the wheel) and the selected commit's message and patch
 appear in the main pane. The ☰ button at the right of the *SOURCE CONTROL* title bar (or `m`) toggles

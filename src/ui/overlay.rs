@@ -44,6 +44,7 @@ mouse
   click a title      collapse / expand a section
   click Stage Hunk   stage / unstage that hunk
   click + / −        stage / unstage that single line
+  click ⋯ hidden     expand collapsed lines around a gap
   click the message  place the cursor in the commit message
   click ✓            commit
   scroll wheel       move through the list / diff
