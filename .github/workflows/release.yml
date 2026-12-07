@@ -29,8 +29,8 @@ jobs:
           chmod +x inlinegit
           TARBALL="inlinegit-${GITHUB_REF_NAME}-universal-apple-darwin.tar.gz"
           tar -czf "$TARBALL" inlinegit
-          shasum -a 256 "$TARBALL" > checksums.txt
-          SHA=$(cut -d ' ' -f 1 checksums.txt)
+          shasum -a 256 "$TARBALL" > checksums-macos.txt
+          SHA=$(cut -d ' ' -f 1 checksums-macos.txt)
           VERSION="${GITHUB_REF_NAME#v}"
           sed -e "s|@VERSION@|$VERSION|g" \
             -e "s|@SHA256@|$SHA|g" \
@@ -40,30 +40,57 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release-assets
+          name: release-assets-macos
           path: |
             inlinegit-*.tar.gz
-            checksums.txt
+            checksums-macos.txt
             inlinegit.rb
 
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --target x86_64-unknown-linux-musl
+
+      - name: Build Linux release asset
+        run: |
+          set -euo pipefail
+          cp target/x86_64-unknown-linux-musl/release/inlinegit inlinegit
+          TARBALL="inlinegit-${GITHUB_REF_NAME}-x86_64-unknown-linux-musl.tar.gz"
+          tar -czf "$TARBALL" inlinegit
+          sha256sum "$TARBALL" > checksums-linux.txt
+          ./inlinegit --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-linux
+          path: |
+            inlinegit-*.tar.gz
+            checksums-linux.txt
+
   publish:
-    needs: build
+    needs: [build, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: release-assets
+          pattern: release-assets-*
+          path: dist
+          merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            inlinegit-*.tar.gz
-            checksums.txt
-            inlinegit.rb
+            dist/*
           generate_release_notes: true
 
       - name: Update Homebrew tap
         env:
           TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
           TAP_REPOSITORY: ${{ github.repository_owner }}/homebrew-tap
-        run: ./packaging/update-tap.sh inlinegit.rb "${GITHUB_REF_NAME#v}"
+        run: ./packaging/update-tap.sh dist/inlinegit.rb "${GITHUB_REF_NAME#v}"

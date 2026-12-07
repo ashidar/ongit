@@ -174,6 +174,14 @@ fn move_to_trash(path: &Path) -> Result<()> {
     let trash = trash_dir()?;
     fs::create_dir_all(&trash).with_context(|| format!("failed to create {}", trash.display()))?;
 
+    #[cfg(target_os = "linux")]
+    let original = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .context("could not determine the working directory")?
+            .join(path)
+    };
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -189,9 +197,14 @@ fn move_to_trash(path: &Path) -> Result<()> {
         suffix += 1;
     }
 
+    #[cfg(target_os = "linux")]
+    let info = write_trash_info(&original, &destination)?;
+
     match fs::rename(path, &destination) {
         Ok(()) => Ok(()),
         Err(_) => {
+            #[cfg(target_os = "linux")]
+            let _ = fs::remove_file(&info);
             // Cross-device moves can fail; fall back to a real delete.
             if path.is_dir() {
                 fs::remove_dir_all(path)
@@ -203,10 +216,121 @@ fn move_to_trash(path: &Path) -> Result<()> {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn trash_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("INLINEGIT_TRASH_DIR") {
         return Ok(PathBuf::from(dir));
     }
     let home = std::env::var_os("HOME").context("HOME is not set")?;
     Ok(PathBuf::from(home).join(".Trash"))
+}
+
+/// Linux follows the freedesktop.org trash specification: files live in
+/// `$XDG_DATA_HOME/Trash/files` with metadata next to them.
+#[cfg(not(target_os = "macos"))]
+fn trash_dir() -> Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("INLINEGIT_TRASH_DIR") {
+        return Ok(PathBuf::from(dir));
+    }
+    let data = match std::env::var_os("XDG_DATA_HOME") {
+        Some(dir) => PathBuf::from(dir),
+        None => {
+            let home = std::env::var_os("HOME").context("HOME is not set")?;
+            PathBuf::from(home).join(".local").join("share")
+        }
+    };
+    Ok(data.join("Trash").join("files"))
+}
+
+#[cfg(target_os = "linux")]
+fn write_trash_info(original: &Path, destination: &Path) -> Result<PathBuf> {
+    let info_dir = destination
+        .parent()
+        .and_then(Path::parent)
+        .map(|trash| trash.join("info"))
+        .context("trash directory has no parent")?;
+    fs::create_dir_all(&info_dir)
+        .with_context(|| format!("failed to create {}", info_dir.display()))?;
+
+    let name = destination
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "untitled".to_string());
+    let info = info_dir.join(format!("{name}.trashinfo"));
+    let path = percent_encode(&original.to_string_lossy());
+    let body = format!(
+        "[Trash Info]\nPath={path}\nDeletionDate={}\n",
+        timestamp_now()
+    );
+    fs::write(&info, body).with_context(|| format!("failed to write {}", info.display()))?;
+    Ok(info)
+}
+
+#[cfg(target_os = "linux")]
+fn percent_encode(path: &str) -> String {
+    let mut encoded = String::new();
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+/// `YYYY-MM-DDTHH:MM:SS` in UTC, as required by the trash specification.
+#[cfg(target_os = "linux")]
+fn timestamp_now() -> String {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0);
+    let days = seconds.div_euclid(86_400);
+    let remaining = seconds.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}",
+        remaining / 3_600,
+        (remaining % 3_600) / 60,
+        remaining % 60
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    (year, month as u32, day as u32)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percent_encodes_paths_for_trash_info() {
+        assert_eq!(
+            percent_encode("/tmp/a file #1.txt"),
+            "/tmp/a%20file%20%231.txt"
+        );
+        assert_eq!(
+            percent_encode("/tmp/日本語"),
+            "/tmp/%E6%97%A5%E6%9C%AC%E8%AA%9E"
+        );
+    }
+
+    #[test]
+    fn converts_unix_days_to_a_date() {
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(19_723), (2024, 1, 1));
+    }
 }
