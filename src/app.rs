@@ -583,6 +583,8 @@ impl App {
             KeyCode::Delete => self.message.delete(),
             KeyCode::Left => self.message.left(),
             KeyCode::Right => self.message.right(),
+            KeyCode::Up => self.message.up(),
+            KeyCode::Down => self.message.down(),
             KeyCode::Home => self.message.home(),
             KeyCode::End => self.message.end(),
             _ => {}

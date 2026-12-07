@@ -25,6 +25,7 @@ inlinegit — keys
   c / A              write a commit message / amend HEAD
   enter              commit while editing the message
   alt+enter          newline in the commit message
+  up / down          move between message lines while editing
   r                  refresh status
   L                  git command log
   ?                  this help

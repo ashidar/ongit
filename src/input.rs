@@ -1,5 +1,7 @@
 //! Minimal single-buffer text input for the commit message.
 
+use unicode_width::UnicodeWidthChar;
+
 #[derive(Debug, Default, Clone)]
 pub struct Input {
     chars: Vec<char>,
@@ -59,6 +61,87 @@ impl Input {
         if self.cursor < self.chars.len() {
             self.cursor += 1;
         }
+    }
+
+    pub fn up(&mut self) {
+        self.move_vertical(-1);
+    }
+
+    pub fn down(&mut self) {
+        self.move_vertical(1);
+    }
+
+    fn move_vertical(&mut self, delta: isize) {
+        let (line, column) = self.cursor_position();
+        let target = line as isize + delta;
+        if target < 0 || target as usize >= self.line_count() {
+            return;
+        }
+        let mut current = 0usize;
+        let mut start = 0usize;
+        for (index, ch) in self.chars.iter().enumerate() {
+            if current == target as usize {
+                break;
+            }
+            if *ch == '\n' {
+                current += 1;
+                start = index + 1;
+            }
+        }
+        let end = self.chars[start..]
+            .iter()
+            .position(|ch| *ch == '\n')
+            .map(|offset| start + offset)
+            .unwrap_or(self.chars.len());
+        self.cursor = (start + column).min(end);
+    }
+
+    fn line_count(&self) -> usize {
+        1 + self.chars.iter().filter(|ch| **ch == '\n').count()
+    }
+
+    /// Wrap the buffer into visual lines of the given display width, and
+    /// return the cursor position as (line, display column).
+    pub fn layout(&self, width: usize) -> (Vec<Vec<char>>, (usize, usize)) {
+        let width = width.max(1);
+        let mut lines: Vec<Vec<char>> = vec![Vec::new()];
+        let mut column = 0usize;
+        let mut cursor_position = (0usize, 0usize);
+        let mut seen_cursor = false;
+
+        for (index, ch) in self.chars.iter().enumerate() {
+            let char_width = if *ch == '\n' {
+                0
+            } else {
+                UnicodeWidthChar::width(*ch).unwrap_or(0).max(1)
+            };
+            if *ch != '\n'
+                && column + char_width > width
+                && !lines.last().is_some_and(Vec::is_empty)
+            {
+                lines.push(Vec::new());
+                column = 0;
+            }
+            if index == self.cursor {
+                cursor_position = (lines.len() - 1, column);
+                seen_cursor = true;
+            }
+            if *ch == '\n' {
+                lines.push(Vec::new());
+                column = 0;
+            } else {
+                lines
+                    .last_mut()
+                    .expect("layout always has a line")
+                    .push(*ch);
+                column += char_width;
+            }
+        }
+
+        if !seen_cursor || self.cursor >= self.chars.len() {
+            cursor_position = (lines.len() - 1, column);
+        }
+        (lines, cursor_position)
     }
 
     pub fn home(&mut self) {

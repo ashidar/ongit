@@ -96,11 +96,11 @@ The layout is also mouse-aware: hovering a file highlights the row, clicking
 it shows its diff, clicking `Stage Hunk` on a hunk header stages that hunk,
 and clicking the `+` / `−` in a line's gutter stages or unstages just that
 line (in both inline and side-by-side views). Clicking the message box lets
-you type, and the commit area uses a framed one-line message field followed by
-a button row with `✓ Commit` and a `▾` menu for Commit / Commit (Amend). The
-field border turns blue while editing. inlinegit places the terminal's real
-cursor in the field while editing, so IME composition (including Japanese
-input) appears inside the input box. The scroll wheel moves through the list
+you type, and the commit area uses a framed message field that grows from one
+to ten lines as you type (`Alt+Enter` inserts a newline), with a compact
+`✓` / `▾` split button underneath. The field border turns blue while editing.
+inlinegit places the terminal's real cursor in the field while editing, so IME
+composition (including Japanese input) appears inside the input box. The scroll wheel moves through the list
 and the diff. (Terminal text
 selection usually still works with the terminal's modifier key, e.g. Option on
 macOS.)

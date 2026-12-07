@@ -1,12 +1,12 @@
-//! The commit area: a one-line message input and a one-line button row,
-//! matching VS Code's stacked layout.
+//! The commit area: a framed message field that grows with its content, and a
+//! compact ✓ / ▾ button group underneath.
 
 use ratatui::Frame;
-use ratatui::layout::{Alignment, Constraint, Layout, Position, Rect};
+use ratatui::layout::{Alignment, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, CommitAction};
 use crate::ui::pad_spans;
@@ -14,43 +14,56 @@ use crate::ui::theme::Theme;
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = app.theme.clone();
-    if area.height < 2 || area.width < 10 {
+    if area.height < 4 || area.width < 10 {
         return;
     }
 
-    let input = Rect { height: 3, ..area };
+    let input_height = area.height.saturating_sub(1);
+    let input = Rect {
+        height: input_height,
+        ..area
+    };
     let buttons = Rect {
-        y: area.y + 3,
+        y: area.y + input_height,
         height: 1,
         ..area
     };
-
     app.hits.commit_input = input;
     render_input(frame, input, app, &theme);
 
-    let columns = Layout::horizontal([Constraint::Min(8), Constraint::Length(4)]).split(buttons);
-    app.hits.commit_button = columns[0];
-    app.hits.commit_chevron = columns[1];
+    // VS Code-style compact split button, right aligned on the button row.
+    let group_width = 8u16.min(buttons.width);
+    let group_x = buttons.x + buttons.width.saturating_sub(group_width);
+    let primary_width = group_width.min(4);
+    let chevron_width = group_width.saturating_sub(primary_width);
+    let primary = Rect {
+        x: group_x,
+        y: buttons.y,
+        width: primary_width,
+        height: 1,
+    };
+    let chevron = Rect {
+        x: group_x + primary_width,
+        y: buttons.y,
+        width: chevron_width,
+        height: 1,
+    };
+    app.hits.commit_button = primary;
+    app.hits.commit_chevron = chevron;
 
     let commit_enabled = !app.staged.is_empty() || app.amend;
     let options_enabled = app.status.branch.oid.is_some();
-    let primary_label = if columns[0].width >= 12 {
-        "✓ Commit"
-    } else {
-        "✓"
-    };
-
     draw_button(
         frame,
-        columns[0],
-        primary_label,
+        primary,
+        "✓",
         commit_enabled,
         app.hover_commit == Some(CommitAction::Commit),
         &theme,
     );
     draw_button(
         frame,
-        columns[1],
+        chevron,
         "▾",
         options_enabled,
         app.hover_commit == Some(CommitAction::Options),
@@ -84,7 +97,6 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let inner = Rect {
         x: inner.x + 1,
         width: inner.width.saturating_sub(2),
-        height: 1,
         ..inner
     };
 
@@ -97,79 +109,48 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
                 .add_modifier(Modifier::ITALIC),
         )];
         pad_spans(&mut spans, inner.width as usize, Style::default());
-        frame.render_widget(Paragraph::new(Line::from(spans)), inner);
+        frame.render_widget(
+            Paragraph::new(Line::from(spans)),
+            Rect { height: 1, ..inner },
+        );
         return;
     }
 
-    let chars: Vec<char> = app.message.text().chars().collect();
-    let cursor = app.message.cursor().min(chars.len());
-    let mut flat = Vec::with_capacity(chars.len() + 2);
-    let mut widths = Vec::with_capacity(chars.len() + 2);
-    let mut cursor_flat = 0usize;
-    for (index, ch) in chars.iter().enumerate() {
-        if index == cursor {
-            cursor_flat = flat.len();
-        }
-        if *ch == '\n' {
-            flat.push(' ');
-            widths.push(1);
-            flat.push('↵');
-            widths.push(1);
-        } else {
-            flat.push(*ch);
-            widths.push(UnicodeWidthChar::width(*ch).unwrap_or(0).max(1));
-        }
-    }
-    if cursor == chars.len() {
-        cursor_flat = flat.len();
-    }
+    let (lines, (cursor_row, cursor_column)) = app.message.layout(inner.width as usize);
+    let visible = inner.height as usize;
+    let offset = if cursor_row >= visible {
+        cursor_row + 1 - visible
+    } else {
+        0
+    };
+    let offset = offset.min(lines.len().saturating_sub(visible));
 
-    let width = inner.width as usize;
-    let cursor_width: usize = widths.iter().take(cursor_flat).sum();
-    let mut start = 0usize;
-    if cursor_width >= width {
-        let target = cursor_width + 1 - width;
-        let mut accumulated = 0usize;
-        while start < flat.len() && accumulated < target {
-            accumulated += widths[start];
-            start += 1;
-        }
-    }
-    let ellipsis = usize::from(start > 0);
-    let available = width.saturating_sub(ellipsis);
-    let start_width: usize = widths.iter().take(start).sum();
-    let mut used = 0usize;
-    let mut end = start;
-    while end < flat.len() && used + widths[end] <= available {
-        used += widths[end];
-        end += 1;
-    }
-
-    let mut spans = Vec::new();
-    if ellipsis > 0 {
-        spans.push(Span::styled("…", Style::default().fg(theme.dim)));
-    }
-    for ch in flat.iter().take(end).skip(start) {
-        spans.push(Span::styled(
-            ch.to_string(),
-            Style::default().fg(theme.text),
-        ));
-    }
-
-    frame.render_widget(Paragraph::new(Line::from(spans)), inner);
-
-    if app.editing && app.message.is_empty() && inner.width > 12 {
-        frame.render_widget(
-            Paragraph::new(Span::styled("↵ commit", Style::default().fg(theme.dim)))
-                .alignment(Alignment::Right),
-            inner,
-        );
-    }
+    let rendered: Vec<Line> = lines
+        .iter()
+        .skip(offset)
+        .take(visible)
+        .map(|line| {
+            Line::from(Span::styled(
+                line.iter().collect::<String>(),
+                Style::default().fg(theme.text),
+            ))
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(rendered), inner);
 
     if app.editing {
-        let column = ellipsis + cursor_width.saturating_sub(start_width);
-        let column = column.min(width.saturating_sub(1));
-        frame.set_cursor_position(Position::new(inner.x + column as u16, inner.y));
+        let row = cursor_row.saturating_sub(offset);
+        if row < visible {
+            let column = cursor_column.min(inner.width.saturating_sub(1) as usize);
+            frame.set_cursor_position(Position::new(inner.x + column as u16, inner.y + row as u16));
+        }
+        if app.message.is_empty() && inner.width > 12 {
+            frame.render_widget(
+                Paragraph::new(Span::styled("↵ commit", Style::default().fg(theme.dim)))
+                    .alignment(Alignment::Right),
+                Rect { height: 1, ..inner },
+            );
+        }
     }
 }
 
@@ -181,6 +162,10 @@ fn draw_button(
     hovered: bool,
     theme: &Theme,
 ) {
+    if rect.width == 0 || rect.height == 0 {
+        return;
+    }
+
     let background = if !enabled {
         theme.inactive_selection
     } else if hovered {

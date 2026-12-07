@@ -93,14 +93,26 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         0
     };
     let changes_header = if app.changes_visible { 1 } else { 0 };
-    let changes_block = if app.changes_visible && app.changes_open {
-        4
-    } else {
-        0
-    };
     let graph_header = if app.graph_visible { 1 } else { 0 };
     let graph_body = if app.graph_visible && app.graph_open && body.height >= 20 {
         (u32::from(body.height) * 28 / 100).clamp(4, 12) as u16
+    } else {
+        0
+    };
+
+    let input_width = sidebar.width.saturating_sub(6).max(8) as usize;
+    let message_rows = if app.changes_visible && app.changes_open {
+        app.message.layout(input_width).0.len().min(10)
+    } else {
+        1
+    };
+    let fixed =
+        1 + repos_header + repos_row + changes_header + graph_header + graph_body + 3 + 1 + 2;
+    let max_rows = body.height.saturating_sub(fixed).max(1) as usize;
+    let input_rows = message_rows.min(max_rows);
+    let input_height = input_rows as u16 + 2;
+    let changes_block = if app.changes_visible && app.changes_open {
+        input_height + 1
     } else {
         0
     };
@@ -134,7 +146,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 x: sidebar.x + 1,
                 y: rows[4].y,
                 width: sidebar.width.saturating_sub(2),
-                height: 4,
+                height: rows[4].height,
             };
             commit::render(frame, input, app);
             changes::render(frame, rows[5], app);
