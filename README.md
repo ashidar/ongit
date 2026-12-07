@@ -88,8 +88,9 @@ inlinegit ~/src/app  # or a specific path
 
 The **Graph** section shows `git log --graph` for all refs. Move through it
 with `j` / `k` (or the wheel) and the selected commit's message and patch
-appear in the main pane. The ☰ menu next to *SOURCE CONTROL* (or `m`) toggles which sections are
-visible; each section title can also be clicked to collapse or expand it.
+appear in the main pane. The ☰ button at the right of the *SOURCE CONTROL* title bar (or `m`) toggles
+which sections are visible; each section title can also be clicked to collapse
+or expand it. The ⟳, ? and ☰ icons are clickable and highlight on hover.
 
 The layout is also mouse-aware: hovering a file highlights the row, clicking
 it shows its diff, clicking `Stage Hunk` on a hunk header stages that hunk,

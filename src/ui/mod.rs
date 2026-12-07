@@ -20,7 +20,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
-use crate::app::App;
+use crate::app::{App, TitleAction};
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
@@ -154,6 +154,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     diff::render(frame, main, app);
     menu::render(frame, sidebar, app);
     status::render(frame, status_area, app);
+    overlay::render(frame, area, app);
 }
 
 fn draw_title(frame: &mut Frame, area: Rect, app: &mut App) {
@@ -164,30 +165,54 @@ fn draw_title(frame: &mut Frame, area: Rect, app: &mut App) {
             "SOURCE CONTROL",
             Style::default().fg(theme.dim).add_modifier(Modifier::BOLD),
         ),
-        Span::raw("  "),
-        Span::styled(
-            "☰",
-            Style::default().fg(if app.menu_open {
-                theme.accent
-            } else {
-                theme.dim
-            }),
-        ),
     ];
-    let menu_end = span_width(&spans) as u16;
-    app.hits.menu_button = Rect {
-        x: area.x + menu_end.saturating_sub(2),
-        y: area.y,
-        width: 3.min(area.width),
-        height: 1,
-    };
-    right_align(
-        &mut spans,
-        area.width as usize,
-        "⟳   ?",
-        Style::default().fg(theme.dim),
+
+    let actions = [
+        ("⟳", TitleAction::Refresh),
+        ("?", TitleAction::Help),
+        ("☰", TitleAction::Menu),
+    ];
+    let box_width = 3u16;
+    let group_width = box_width * actions.len() as u16 + 1;
+    let start = area.width.saturating_sub(group_width);
+    let used = span_width(&spans) as u16;
+    if start > used {
+        spans.push(Span::raw(" ".repeat((start - used) as usize)));
+    }
+
+    for (index, (icon, action)) in actions.iter().enumerate() {
+        let x = area.x + start + index as u16 * box_width;
+        let rect = Rect {
+            x,
+            y: area.y,
+            width: box_width,
+            height: 1,
+        };
+        match action {
+            TitleAction::Refresh => app.hits.title_refresh = rect,
+            TitleAction::Help => app.hits.title_help = rect,
+            TitleAction::Menu => app.hits.menu_button = rect,
+        }
+
+        let hovered = app.hover_title == Some(*action);
+        let style = if hovered {
+            Style::default().fg(theme.accent).bg(theme.hover)
+        } else if *action == TitleAction::Menu && app.menu_open {
+            Style::default().fg(theme.accent)
+        } else {
+            Style::default().fg(theme.dim)
+        };
+        spans.push(Span::styled(format!(" {icon} "), style));
+    }
+
+    let used = span_width(&spans) as u16;
+    if used < area.width {
+        spans.push(Span::raw(" ".repeat((area.width - used) as usize)));
+    }
+    frame.render_widget(
+        Paragraph::new(Line::from(spans)).style(Style::default().bg(theme.sidebar_bg)),
+        area,
     );
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 pub(crate) fn span_width(spans: &[Span]) -> usize {

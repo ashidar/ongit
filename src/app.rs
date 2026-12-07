@@ -60,6 +60,13 @@ pub enum Focus {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleAction {
+    Refresh,
+    Help,
+    Menu,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Overlay {
     Help,
     Log,
@@ -122,6 +129,8 @@ pub struct HitAreas {
     pub changes_header: Rect,
     pub graph_header: Rect,
     pub graph_rows: Vec<(Rect, usize)>,
+    pub title_refresh: Rect,
+    pub title_help: Rect,
     pub menu_button: Rect,
     pub menu_items: Vec<(Rect, usize)>,
 }
@@ -178,6 +187,7 @@ pub struct App {
     pub menu_open: bool,
     pub menu_cursor: usize,
     pub hover_menu: Option<usize>,
+    pub hover_title: Option<TitleAction>,
     pub repos_visible: bool,
     pub changes_visible: bool,
     pub graph_visible: bool,
@@ -235,6 +245,7 @@ impl App {
             menu_open: false,
             menu_cursor: 0,
             hover_menu: None,
+            hover_title: None,
             repos_visible: true,
             changes_visible: true,
             graph_visible: true,
@@ -405,6 +416,7 @@ impl App {
         self.hover_line_action = None;
         self.hover_graph = None;
         self.hover_menu = None;
+        self.hover_title = None;
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.should_quit = true;
             return Ok(());
@@ -1166,6 +1178,15 @@ impl App {
             .iter()
             .find(|(rect, _)| rect.contains(position))
             .map(|(_, index)| *index);
+        self.hover_title = if self.hits.title_refresh.contains(position) {
+            Some(TitleAction::Refresh)
+        } else if self.hits.title_help.contains(position) {
+            Some(TitleAction::Help)
+        } else if self.hits.menu_button.contains(position) {
+            Some(TitleAction::Menu)
+        } else {
+            None
+        };
     }
 
     /// Apply the stage/unstage action for a single changed line.
@@ -1249,6 +1270,15 @@ impl App {
             return;
         }
 
+        if self.hits.title_refresh.contains(position) {
+            self.refresh();
+            return;
+        }
+        if self.hits.title_help.contains(position) {
+            self.overlay = Some(Overlay::Help);
+            self.overlay_offset = 0;
+            return;
+        }
         if self.hits.menu_button.contains(position) {
             self.menu_open = true;
             self.menu_cursor = 0;
