@@ -8,13 +8,14 @@ keyboard.
 
 ```text
 ┌─────────────────────────────────┬───────────────────────────────────────────┐
-│ SOURCE CONTROL             ⟳ ?  │ src/main.rs  Index ↔ Working Tree  t inline│
+│ SOURCE CONTROL           ⟳ ? ☰  │ src/main.rs  Index ↔ Working Tree  t inline│
 │ ▾ REPOSITORIES                1 │  @@ -10,6 +10,8 @@           Stage Hunk     │
 │   ▤ my-app  ⑂ main             │   10   fn main() {      │  10   fn main() {  │
 │ ▾ CHANGES                     3 │   11 - println!("old"); │  11 + println!("new");│
-│ ┌─────────────────────────────┐ │   12   other();         │  12   other();    │
+│ ╭─────────────────────────────╮ │   12   other();         │  12   other();    │
 │ │ Message (Enter to commit)   │ │                         │  13 + println!("extra");│
-│ └─────────────────────────────┘ │   13   }                │  14   }           │
+│ ╰─────────────────────────────╯ │   13   }                │  14   }           │
+│                          ✓  ▾   │                                           │
 │  ▾ Staged Changes   1        −  │                                           │
 │    src/main.rs               M  │                                           │
 │  ▾ Changes   2         +   ↶    │                                           │
@@ -31,9 +32,9 @@ keyboard.
 Status: `0.1` (macOS). The Source Control view is split into **Repositories**,
 **Changes** and **Graph** sections like VS Code. Reading status and diffs,
 inline and side-by-side diff views, file/hunk/line staging, unstaging,
-discarding, committing with hooks, and browsing commit history are implemented. Remotes,
-branches, stashes, conflict resolution and history are planned for later
-releases.
+discarding, committing with hooks, and browsing commit history are implemented.
+Remote sync, branch management, stashes and conflict resolution are planned for
+later releases; file history/blame is not implemented yet.
 
 ## Install
 
@@ -43,6 +44,9 @@ Published through the project's Homebrew tap:
 brew install ashidar/tap/inlinegit
 ```
 
+- Releases: <https://github.com/ashidar/inlinegit/releases>
+- Tap: <https://github.com/ashidar/homebrew-tap>
+
 Every release ships a universal (Apple Silicon + Intel) tarball and a
 ready-to-use formula. Without the tap you can download
 `inlinegit-<version>-universal-apple-darwin.tar.gz` and `inlinegit.rb` from the
@@ -51,6 +55,8 @@ release, then:
 ```sh
 brew install --formula ./inlinegit.rb
 ```
+
+Update with `brew upgrade inlinegit`.
 
 From a checkout:
 
@@ -81,6 +87,7 @@ inlinegit ~/src/app  # or a specific path
 | `c` / `A` | write a commit message / amend HEAD |
 | `enter` | commit while editing the message |
 | `alt+enter` | newline in the commit message |
+| `↑` / `↓` | move between message lines while editing |
 | `m` | section menu (show/hide Repositories, Changes, Graph) |
 | `r` | refresh |
 | `L` | git command log |
@@ -138,6 +145,10 @@ the file (hand-written comments are not preserved).
 `diff_mode = "auto"` uses side-by-side when the diff pane is at least 70
 columns wide and inline otherwise. Pressing `t` switches at runtime.
 
+The configuration follows the XDG convention (`$XDG_CONFIG_HOME`), which is
+common for CLI tools on macOS as well as Linux. inlinegit never writes inside
+the Homebrew prefix.
+
 ## Design
 
 - **All git operations go through the `git` CLI.** Behaviour stays identical to
@@ -153,38 +164,74 @@ columns wide and inline otherwise. Pressing `t` switches at runtime.
   patch, so unselected changes stay exactly where they were.
 - **Untracked files** are rendered as all-added hunks, like VS Code.
 - **The layout follows VS Code's Source Control view**: commit input at the top
-  of the sidebar, Staged Changes above Changes, right-aligned status letters,
-  hunk headers with stage actions, and a blue status bar. The default palette
+  of the Changes section, Staged Changes above Changes, right-aligned status
+  letters, hunk headers with stage actions, and a blue status bar. The default palette
   is VS Code Dark+; set `theme = "terminal"` to inherit your terminal colours.
 
 ## Development
 
 ```sh
 cargo test
+cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo run -- .
 ```
 
-### Releasing
+The `demo/` directory is a scratch repository for manual UI checks and is
+ignored by Git.
 
-Releases are built by `.github/workflows/release.yml`: pushing a `v*` tag
-produces a universal macOS binary, checksums and a filled-in Homebrew formula.
+### Versioning and releases
 
-The workflow also updates the Homebrew tap when `TAP_TOKEN` is configured:
+inlinegit uses semantic versioning. The Homebrew version comes from the Git
+tag, while the binary reports `Cargo.toml`'s version, so bump both together:
 
-1. Create `<owner>/homebrew-tap` (for example with `brew tap-new owner/tap`)
-   and push it to GitHub.
-2. Create a fine-grained token with **Contents: Read and write** on the tap
-   repository and store it as the `TAP_TOKEN` repository secret.
-3. Push a `v*` tag. The release is published first, then
-   `packaging/update-tap.sh` copies `Formula/inlinegit.rb` into the tap and
-   pushes the commit.
+1. Set `version = "0.1.1"` in `Cargo.toml`.
+2. Run `cargo check` so `Cargo.lock` picks up the new version.
+3. Commit and tag:
 
-If `TAP_TOKEN` is absent, the release still succeeds and the tap update is
-skipped with a log message. The tap repository is
-`<owner>/homebrew-tap`; set `TAP_REPOSITORY` in the workflow to use a different
-name. The formula's homepage and download URL are generated from the actual
-repository (`@REPOSITORY@` in `packaging/inlinegit.rb.in`).
+```sh
+git add Cargo.toml Cargo.lock
+git commit -m "release: v0.1.1"
+git tag v0.1.1
+git push origin main --tags
+```
+
+GitHub Actions (`.github/workflows/release.yml`) then:
+
+- builds `aarch64-apple-darwin` and `x86_64-apple-darwin` and `lipo`s them into
+  a universal binary
+- publishes a GitHub release with the tarball, checksums and a filled-in
+  `inlinegit.rb`
+- updates `Formula/inlinegit.rb` in the Homebrew tap
+
+Release builds run on `macos-15-intel`, the standard Intel runner (macOS 13 is
+retired and the arm64 standard runners are not available to this project). Both
+architectures are cross-compiled, so the resulting binary is universal.
+
+The tap is `<owner>/homebrew-tap`. To enable the automatic formula update:
+
+1. Create `<owner>/homebrew-tap` and push it to GitHub.
+2. Create a fine-grained token with **Contents: Read and write** on the tap and
+   store it as the `TAP_TOKEN` repository secret.
+3. Push a `v*` tag.
+
+If `TAP_TOKEN` is absent the release still succeeds and the tap update is
+skipped with a log message. Set `TAP_REPOSITORY` in the workflow to use a
+different tap name. The formula's homepage and download URL are generated from
+the actual repository (`@REPOSITORY@` in `packaging/inlinegit.rb.in`).
+
+### Roadmap and limitations
+
+- Remote operations (fetch/pull/push), branch management, stash and conflict
+  resolution are not implemented yet.
+- The Graph is read-only (no checkout, branch creation or commit actions).
+  File history and blame are not implemented.
+- Expanded diff gaps cannot be collapsed again after expanding.
+- Published binaries are macOS-only. Linux may compile from source but is not
+  tested or released.
+- `brew install inlinegit` without a tap requires homebrew-core adoption; the
+  current tap formula installs a prebuilt universal binary, while a core
+  formula would need to build from source.
 
 ## License
 
