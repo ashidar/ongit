@@ -1,5 +1,5 @@
 class Inlinegit < Formula
-  desc "VS Code-like source control in your terminal"
+  desc "Terminal UI for staging, reviewing and committing git changes"
   homepage "https://github.com/@REPOSITORY@"
   url "https://github.com/@REPOSITORY@/releases/download/v@VERSION@/inlinegit-v@VERSION@-universal-apple-darwin.tar.gz"
   sha256 "@SHA256@"

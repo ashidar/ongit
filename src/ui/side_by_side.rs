@@ -1,5 +1,5 @@
 //! Side-by-side diff rendering: deletions on the left, additions on the right,
-//! aligned the way VS Code pairs changed lines.
+//! aligned the way editors pair changed lines.
 
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -365,7 +365,7 @@ mod tests {
             }],
             ..FileDiff::default()
         };
-        let theme = Theme::for_kind(crate::config::ThemeKind::Vscode);
+        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
         let rows = build(
             &diff,
             60,
@@ -412,7 +412,7 @@ mod tests {
             }],
             ..FileDiff::default()
         };
-        let theme = Theme::for_kind(crate::config::ThemeKind::Vscode);
+        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
         let rows = build(
             &diff,
             60,

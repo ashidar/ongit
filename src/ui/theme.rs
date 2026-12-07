@@ -1,6 +1,5 @@
-//! Colour palettes. The default mirrors VS Code Dark+ closely enough that the
-//! layout reads as "Source Control"; `theme = "terminal"` falls back to the
-//! terminal's own 16 colours.
+//! Colour palettes. The default is a dark editor palette; `theme = "terminal"`
+//! falls back to the terminal's own 16 colours.
 
 use ratatui::style::Color;
 
@@ -42,12 +41,12 @@ pub struct Theme {
 impl Theme {
     pub fn for_kind(kind: ThemeKind) -> Self {
         match kind {
-            ThemeKind::Vscode => Self::vscode_dark(),
+            ThemeKind::Dark => Self::dark(),
             ThemeKind::Terminal => Self::terminal(),
         }
     }
 
-    fn vscode_dark() -> Self {
+    fn dark() -> Self {
         Self {
             sidebar_bg: Color::Rgb(37, 37, 38),
             editor_bg: Color::Rgb(30, 30, 30),

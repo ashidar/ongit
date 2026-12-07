@@ -31,7 +31,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     app.hits.commit_input = input;
     render_input(frame, input, app, &theme);
 
-    // VS Code-style compact split button, right aligned on the button row.
+    // Compact split button, right aligned on the button row.
     let group_width = 8u16.min(buttons.width);
     let group_x = buttons.x + buttons.width.saturating_sub(group_width);
     let primary_width = group_width.min(4);

@@ -1,5 +1,5 @@
 //! The right pane: a flat diff editor with a toolbar, hunk headers carrying
-//! stage actions, and VS Code's added/removed line backgrounds. Supports both
+//! stage actions, and editor-style added/removed line backgrounds. Supports both
 //! inline and side-by-side layouts.
 
 use std::collections::BTreeSet;

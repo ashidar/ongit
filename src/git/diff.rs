@@ -2,7 +2,7 @@
 //!
 //! Diffs are requested per file so the UI never has to hold a whole-tree diff
 //! in memory. Untracked files have no diff in git, so their contents are read
-//! from disk and synthesised as an all-added hunk (matching VS Code).
+//! from disk and synthesised as an all-added hunk.
 
 use std::fs;
 

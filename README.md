@@ -1,6 +1,6 @@
 # inlinegit
 
-VS Code's Source Control view, in your terminal.
+A terminal UI for staging, reviewing and committing git changes.
 
 inlinegit is a TUI for everyday git work: see staged and unstaged changes, read
 diffs, stage files, hunks or individual lines, and commit — without leaving the
@@ -30,7 +30,7 @@ keyboard.
 ```
 
 Status: `0.1` (macOS). The Source Control view is split into **Repositories**,
-**Changes** and **Graph** sections like VS Code. Reading status and diffs,
+**Changes** and **Graph** sections like modern editors. Reading status and diffs,
 inline and side-by-side diff views, file/hunk/line staging, unstaging,
 discarding, committing with hooks, and browsing commit history are implemented.
 Remote sync, branch management, stashes and conflict resolution are planned for
@@ -129,7 +129,7 @@ moves it to the macOS Trash rather than deleting it outright.
 watch = true
 refresh_debounce_ms = 300
 context_lines = 3
-theme = "vscode"           # or "terminal" for the terminal's 16 colours
+theme = "dark"             # or "terminal" for the terminal's 16 colours
 diff_mode = "auto"         # auto, inline, side-by-side
 sidebar_width = 36         # optional; omitted means responsive
 show_repositories = true
@@ -151,9 +151,9 @@ the Homebrew prefix.
 
 ## Design
 
-- **All git operations go through the `git` CLI.** Behaviour stays identical to
-  VS Code (commit hooks, filters, credential helpers) and the binary has no C
-  dependencies.
+- **All git operations go through the `git` CLI.** Commit hooks, filters and
+  credential helpers behave exactly as they do in a terminal, and the binary
+  has no C dependencies.
 - **Status comes from `git status --porcelain=v2 -z`.** No parsing of
   human-readable output, no quoting surprises.
 - **Diffs are requested per file**, so huge repositories never produce a
@@ -162,11 +162,12 @@ the Homebrew prefix.
 - **Partial staging builds a minimal patch** containing only the selected lines
   and feeds it to `git apply --cached`. Unstage and discard build the reverse
   patch, so unselected changes stay exactly where they were.
-- **Untracked files** are rendered as all-added hunks, like VS Code.
-- **The layout follows VS Code's Source Control view**: commit input at the top
+- **Untracked files** are rendered as all-added hunks.
+- **The layout follows the Source Control view of modern editors**: commit input at the top
   of the Changes section, Staged Changes above Changes, right-aligned status
-  letters, hunk headers with stage actions, and a blue status bar. The default palette
-  is VS Code Dark+; set `theme = "terminal"` to inherit your terminal colours.
+  letters, hunk headers with stage actions, and a blue status bar. The default
+  palette is a dark editor palette; set `theme = "terminal"` to inherit your
+  terminal colours.
 
 ## Development
 
@@ -236,3 +237,8 @@ the actual repository (`@REPOSITORY@` in `packaging/inlinegit.rb.in`).
 ## License
 
 MIT
+
+## Trademarks
+
+Visual Studio Code is a trademark of Microsoft Corporation. inlinegit is an
+independent project and is not affiliated with or endorsed by Microsoft.

@@ -1,4 +1,4 @@
-//! VS Code's blue status bar: branch and sync state on the left, context
+//! The blue status bar: branch and sync state on the left, context
 //! hints (or a toast) on the right.
 
 use ratatui::Frame;

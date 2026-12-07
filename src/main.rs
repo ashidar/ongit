@@ -10,7 +10,7 @@ use inlinegit::app;
 use inlinegit::config::Config;
 use inlinegit::git::Repo;
 
-/// VS Code-like source control in your terminal.
+/// Terminal UI for staging, reviewing and committing git changes.
 #[derive(Debug, Parser)]
 #[command(name = "inlinegit", version, about, long_about = None)]
 struct Args {

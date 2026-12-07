@@ -16,7 +16,7 @@ pub struct Config {
     pub refresh_debounce_ms: u64,
     /// Lines of context shown around each diff hunk.
     pub context_lines: u32,
-    /// Colour palette: VS Code Dark+ or the terminal's own colours.
+    /// Colour palette: a dark editor palette or the terminal's own colours.
     pub theme: ThemeKind,
     /// Diff layout: auto (side-by-side on wide terminals), inline, or
     /// side-by-side.
@@ -41,8 +41,9 @@ pub enum DiffMode {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemeKind {
+    #[serde(rename = "dark", alias = "vscode")]
     #[default]
-    Vscode,
+    Dark,
     Terminal,
 }
 
@@ -52,7 +53,7 @@ impl Default for Config {
             watch: true,
             refresh_debounce_ms: 300,
             context_lines: 3,
-            theme: ThemeKind::Vscode,
+            theme: ThemeKind::Dark,
             diff_mode: DiffMode::Auto,
             sidebar_width: None,
             show_repositories: true,

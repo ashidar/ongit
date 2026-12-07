@@ -1,4 +1,4 @@
-//! Rendering. The layout mirrors VS Code's Source Control view: a flat
+//! Rendering. The layout follows the Source Control view of modern editors: a flat
 //! sidebar with the commit input at the top and change groups below, a diff
 //! editor on the right, and a blue status bar at the bottom.
 

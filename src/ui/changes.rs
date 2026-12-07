@@ -1,5 +1,5 @@
 //! The left pane: commit input at the top, then staged and working-tree
-//! changes with right-aligned status badges, like VS Code's Source Control.
+//! changes with right-aligned status badges.
 
 use crate::app::{App, Focus, Group};
 use crate::ui::{pad_spans, right_align, span_width, theme::Theme};
@@ -168,7 +168,7 @@ fn file_row(
         ));
     }
 
-    // Right-align the status letter, as VS Code does.
+    // Right-align the status letter.
     let used = span_width(&spans);
     let padding = width.saturating_sub(used + 2);
     spans.push(Span::raw(" ".repeat(padding)));
