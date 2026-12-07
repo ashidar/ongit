@@ -80,6 +80,7 @@ inlinegit ~/src/app  # or a specific path
 | `c` / `A` | write a commit message / amend HEAD |
 | `enter` | commit while editing the message |
 | `alt+enter` | newline in the commit message |
+| `m` | section menu (show/hide Repositories, Changes, Graph) |
 | `r` | refresh |
 | `L` | git command log |
 | `?` | help |
@@ -87,8 +88,8 @@ inlinegit ~/src/app  # or a specific path
 
 The **Graph** section shows `git log --graph` for all refs. Move through it
 with `j` / `k` (or the wheel) and the selected commit's message and patch
-appear in the main pane. Repository, Changes and Graph titles can be clicked to
-collapse or expand them.
+appear in the main pane. The ☰ menu next to *SOURCE CONTROL* (or `m`) toggles which sections are
+visible; each section title can also be clicked to collapse or expand it.
 
 The layout is also mouse-aware: hovering a file highlights the row, clicking
 it shows its diff, clicking `Stage Hunk` on a hunk header stages that hunk,

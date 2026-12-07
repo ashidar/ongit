@@ -6,6 +6,7 @@ pub mod changes;
 pub mod commit;
 pub mod diff;
 pub mod graph;
+pub mod menu;
 pub mod overlay;
 pub mod repositories;
 pub mod side_by_side;
@@ -85,8 +86,20 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         separator,
     );
 
-    let changes_block = if app.changes_open { 5 } else { 0 };
-    let graph_body = if app.graph_open && body.height >= 20 {
+    let repos_header = if app.repos_visible { 1 } else { 0 };
+    let repos_row = if app.repos_visible && app.repos_open {
+        1
+    } else {
+        0
+    };
+    let changes_header = if app.changes_visible { 1 } else { 0 };
+    let changes_block = if app.changes_visible && app.changes_open {
+        5
+    } else {
+        0
+    };
+    let graph_header = if app.graph_visible { 1 } else { 0 };
+    let graph_body = if app.graph_visible && app.graph_open && body.height >= 20 {
         (u32::from(body.height) * 28 / 100).clamp(4, 12) as u16
     } else {
         0
@@ -94,52 +107,80 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     let rows = Layout::vertical([
         Constraint::Length(1), // view title
-        Constraint::Length(1), // repositories header
-        Constraint::Length(if app.repos_open { 1 } else { 0 }),
-        Constraint::Length(1), // changes header
+        Constraint::Length(repos_header),
+        Constraint::Length(repos_row),
+        Constraint::Length(changes_header),
         Constraint::Length(changes_block),
-        if app.changes_open {
+        if app.changes_visible && app.changes_open {
             Constraint::Min(3)
         } else {
             Constraint::Length(0)
         },
-        Constraint::Length(1), // graph header
+        Constraint::Length(graph_header),
         Constraint::Length(graph_body),
     ])
     .split(sidebar);
 
     draw_title(frame, rows[0], app);
 
-    repositories::render(frame, rows[1], (rows[2].height > 0).then_some(rows[2]), app);
+    if app.repos_visible {
+        repositories::render(frame, rows[1], (rows[2].height > 0).then_some(rows[2]), app);
+    }
 
-    changes::render_header(frame, rows[3], app);
-    if app.changes_open {
-        let input = Rect {
-            x: sidebar.x + 1,
-            y: rows[4].y,
-            width: sidebar.width.saturating_sub(2),
-            height: 4,
-        };
-        commit::render(frame, input, app);
-        changes::render(frame, rows[5], app);
+    if app.changes_visible {
+        changes::render_header(frame, rows[3], app);
+        if app.changes_open {
+            let input = Rect {
+                x: sidebar.x + 1,
+                y: rows[4].y,
+                width: sidebar.width.saturating_sub(2),
+                height: 4,
+            };
+            commit::render(frame, input, app);
+            changes::render(frame, rows[5], app);
+        } else {
+            app.list_view_height = 0;
+        }
     } else {
         app.list_view_height = 0;
     }
 
-    graph::render(frame, rows[6], rows[7], app);
+    if app.graph_visible {
+        graph::render(frame, rows[6], rows[7], app);
+    } else {
+        app.graph_view_height = 0;
+    }
+
     diff::render(frame, main, app);
+    menu::render(frame, sidebar, app);
     status::render(frame, status_area, app);
 }
 
-fn draw_title(frame: &mut Frame, area: Rect, app: &App) {
-    let theme = &app.theme;
+fn draw_title(frame: &mut Frame, area: Rect, app: &mut App) {
+    let theme = app.theme.clone();
     let mut spans = vec![
         Span::raw(" "),
         Span::styled(
             "SOURCE CONTROL",
             Style::default().fg(theme.dim).add_modifier(Modifier::BOLD),
         ),
+        Span::raw("  "),
+        Span::styled(
+            "☰",
+            Style::default().fg(if app.menu_open {
+                theme.accent
+            } else {
+                theme.dim
+            }),
+        ),
     ];
+    let menu_end = span_width(&spans) as u16;
+    app.hits.menu_button = Rect {
+        x: area.x + menu_end.saturating_sub(2),
+        y: area.y,
+        width: 3.min(area.width),
+        height: 1,
+    };
     right_align(
         &mut spans,
         area.width as usize,

@@ -122,6 +122,8 @@ pub struct HitAreas {
     pub changes_header: Rect,
     pub graph_header: Rect,
     pub graph_rows: Vec<(Rect, usize)>,
+    pub menu_button: Rect,
+    pub menu_items: Vec<(Rect, usize)>,
 }
 
 #[derive(Debug)]
@@ -173,6 +175,12 @@ pub struct App {
     pub commit_detail: Option<CommitDetail>,
     pub show_commit: bool,
     pub commit_lines: usize,
+    pub menu_open: bool,
+    pub menu_cursor: usize,
+    pub hover_menu: Option<usize>,
+    pub repos_visible: bool,
+    pub changes_visible: bool,
+    pub graph_visible: bool,
     pub side_by_side: bool,
     fs: Option<FsWatcher>,
     fs_pending: bool,
@@ -224,6 +232,12 @@ impl App {
             commit_detail: None,
             show_commit: false,
             commit_lines: 0,
+            menu_open: false,
+            menu_cursor: 0,
+            hover_menu: None,
+            repos_visible: true,
+            changes_visible: true,
+            graph_visible: true,
             side_by_side: false,
             fs: None,
             fs_pending: false,
@@ -390,6 +404,7 @@ impl App {
         self.hover_item = None;
         self.hover_line_action = None;
         self.hover_graph = None;
+        self.hover_menu = None;
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.should_quit = true;
             return Ok(());
@@ -402,6 +417,23 @@ impl App {
 
         if self.editing {
             self.handle_edit_key(key);
+            return Ok(());
+        }
+
+        if self.menu_open {
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => self.menu_open = false,
+                KeyCode::Char('j') | KeyCode::Down => {
+                    self.menu_cursor = (self.menu_cursor + 1) % 3;
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    self.menu_cursor = (self.menu_cursor + 2) % 3;
+                }
+                KeyCode::Enter | KeyCode::Char(' ') => {
+                    self.toggle_section(self.menu_cursor);
+                }
+                _ => {}
+            }
             return Ok(());
         }
 
@@ -432,14 +464,18 @@ impl App {
                 self.overlay_offset = 0;
             }
             KeyCode::Char('r') => self.refresh(),
+            KeyCode::Char('m') => {
+                self.menu_open = true;
+                self.menu_cursor = 0;
+            }
             KeyCode::Tab => match self.focus {
                 Focus::Changes => {
-                    if self.graph_open && self.graph.commit_count() > 0 {
+                    if self.graph_visible && self.graph_open && self.graph.commit_count() > 0 {
                         self.focus = Focus::Graph;
                     } else if self.diff.is_some() || self.diff_error.is_some() {
                         self.focus = Focus::Diff;
                     } else {
-                        self.editing = true;
+                        self.begin_commit(false);
                     }
                 }
                 Focus::Graph => self.focus = Focus::Diff,
@@ -834,6 +870,7 @@ impl App {
     }
 
     fn begin_commit(&mut self, amend: bool) {
+        self.changes_visible = true;
         self.changes_open = true;
         if amend {
             if !ops::has_head(&self.repo) {
@@ -1069,6 +1106,40 @@ impl App {
         }
     }
 
+    fn toggle_section(&mut self, index: usize) {
+        self.menu_open = false;
+        match index {
+            0 => self.repos_visible = !self.repos_visible,
+            1 => {
+                self.changes_visible = !self.changes_visible;
+                if self.changes_visible {
+                    self.changes_open = true;
+                } else {
+                    self.editing = false;
+                    if self.focus == Focus::Changes {
+                        self.focus = if self.graph_visible
+                            && self.graph_open
+                            && self.graph.commit_count() > 0
+                        {
+                            Focus::Graph
+                        } else {
+                            Focus::Diff
+                        };
+                    }
+                }
+            }
+            2 => {
+                self.graph_visible = !self.graph_visible;
+                if self.graph_visible {
+                    self.graph_open = true;
+                } else if self.focus == Focus::Graph {
+                    self.focus = Focus::Changes;
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn update_hover(&mut self, column: u16, row: u16) {
         let position = Position::new(column, row);
         self.hover_item = self
@@ -1086,6 +1157,12 @@ impl App {
         self.hover_graph = self
             .hits
             .graph_rows
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
+        self.hover_menu = self
+            .hits
+            .menu_items
             .iter()
             .find(|(rect, _)| rect.contains(position))
             .map(|(_, index)| *index);
@@ -1155,6 +1232,28 @@ impl App {
     fn on_click(&mut self, column: u16, row: u16) {
         let position = Position::new(column, row);
         self.update_hover(column, row);
+
+        if self.menu_open {
+            let item = self
+                .hits
+                .menu_items
+                .iter()
+                .find(|(rect, _)| rect.contains(position))
+                .map(|(_, index)| *index);
+            if let Some(index) = item {
+                self.menu_cursor = index;
+                self.toggle_section(index);
+            } else {
+                self.menu_open = false;
+            }
+            return;
+        }
+
+        if self.hits.menu_button.contains(position) {
+            self.menu_open = true;
+            self.menu_cursor = 0;
+            return;
+        }
 
         if self.hits.commit_button.contains(position) {
             if self.message.is_empty() && !self.amend {
@@ -1295,6 +1394,8 @@ impl App {
         self.hover_item = None;
         self.hover_line_action = None;
         self.hover_graph = None;
+        self.hover_menu = None;
+        self.hover_menu = None;
         let position = Position::new(column, row);
 
         if self
