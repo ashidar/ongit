@@ -1,6 +1,8 @@
+English | [日本語](README.ja.md)
+
 # inlinegit
 
-A terminal UI for staging, reviewing and committing git changes.
+VS Code's Source Control view, in your terminal.
 
 inlinegit is a TUI for everyday git work: see staged and unstaged changes, read
 diffs, stage files, hunks or individual lines, and commit — without leaving the
@@ -143,8 +145,8 @@ the Homebrew prefix.
 - **Partial staging builds a minimal patch** containing only the selected lines
   and feeds it to `git apply --cached`. Unstage and discard build the reverse
   patch, so unselected changes stay exactly where they were.
-- **Untracked files** are rendered as all-added hunks.
-- **The layout follows the Source Control view of modern editors**: commit input at the top
+- **Untracked files** are rendered as all-added hunks, as VS Code does.
+- **The layout follows VS Code's Source Control view**: commit input at the top
   of the Changes section, Staged Changes above Changes, right-aligned status
   letters, hunk headers with stage actions, and a blue status bar. The default
   palette is a dark editor palette; set `theme = "terminal"` to inherit your
@@ -161,6 +163,10 @@ cargo run -- .
 
 The `demo/` directory is a scratch repository for manual UI checks and is
 ignored by Git.
+
+Translations live next to this file as `README.<lang>.md` (`README.ja.md` for
+Japanese). When you add or update one, keep the language bar at the top in sync
+across every file.
 
 ### Versioning and releases
 

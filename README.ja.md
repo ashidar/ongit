@@ -1,0 +1,223 @@
+[English](README.md) | 日本語
+
+# inlinegit
+
+VS Code の Source Control ビューを、ターミナルで。
+
+inlinegit は日常の git 作業のための TUI です。ステージ済み／未ステージの変更を確認し、
+差分を読み、ファイル・ハンク・行単位でステージし、キーボードから離れずにコミットできます。
+
+![inlinegit の Source Control ビュー](docs/screenshot-changes.png)
+
+Status: `0.1`（macOS）。Source Control ビューは最近のエディタと同じく **Repositories**、
+**Changes**、**Graph** のセクションに分かれています。ステータスと差分の表示、インライン／
+サイドバイサイドの差分表示、ファイル／ハンク／行単位のステージ、アンステージ、破棄、
+フック付きのコミット、コミット履歴の閲覧は実装済みです。リモート同期、ブランチ管理、
+スタッシュ、コンフリクト解決は今後のリリースで対応予定です。ファイル履歴／blame は
+まだ実装されていません。
+
+## インストール
+
+プロジェクトの Homebrew tap で配布しています:
+
+```sh
+brew install ashidar/tap/inlinegit
+```
+
+- Releases: <https://github.com/ashidar/inlinegit/releases>
+- Tap: <https://github.com/ashidar/homebrew-tap>
+
+各リリースには universal（Apple Silicon + Intel）の tarball と、すぐ使える formula が
+含まれます。tap を使わない場合は、リリースから
+`inlinegit-<version>-universal-apple-darwin.tar.gz` と `inlinegit.rb` をダウンロードして:
+
+```sh
+brew install --formula ./inlinegit.rb
+```
+
+更新は `brew upgrade inlinegit` で行えます。
+
+チェックアウトからインストールする場合:
+
+```sh
+cargo install --path .
+```
+
+## 使い方
+
+```sh
+inlinegit            # カレントディレクトリを含むリポジトリを開く
+inlinegit ~/src/app  # パスを指定することもできます
+```
+
+| キー | 動作 |
+| --- | --- |
+| `j` / `k`, `↑` / `↓` | 選択／差分カーソルを移動 |
+| `g` / `G` | 先頭／末尾へ移動 |
+| `PgUp` / `PgDn` | ページ移動 |
+| `tab` | changes → graph → diff → コミットメッセージ |
+| `h` / `l` | サイドバー／差分 |
+| `space` | ファイル・ハンク・選択行をステージ／アンステージ |
+| `v` | 差分内で行範囲の選択を開始 |
+| `t` | インライン／サイドバイサイド表示を切り替え |
+| `d` | 作業ツリーの変更を破棄（確認あり） |
+| `D` | 作業ツリーの変更をすべて破棄（確認あり） |
+| `s` / `u` | すべてステージ／アンステージ |
+| `c` / `A` | コミットメッセージを書く／HEAD を amend |
+| `enter` | メッセージ編集中にコミット |
+| `alt+enter` | コミットメッセージ内で改行 |
+| `↑` / `↓` | 編集中にメッセージの行を移動 |
+| `m` | セクションメニュー（Repositories、Changes、Graph の表示／非表示） |
+| `r` | 更新 |
+| `L` | git コマンドログ |
+| `?` | ヘルプ |
+| `q`, `Ctrl+C` | 終了 |
+
+ハンク間の折りたたまれた領域は `⋯ N lines hidden` の行として表示され、クリックすると
+その周辺のコンテキストを追加で読み込みます。右端の2列のオーバービュールーラーは、
+ファイル全体の削除（左）と追加（右）をマッピングし、灰色のつまみが差分ペインで現在
+見えている範囲を示します。
+
+**Graph** セクションはすべての ref の `git log --graph` を表示します。`j` / `k`（または
+ホイール）で移動でき、選択したコミットのメッセージとパッチがメインペインに表示されます。
+
+![Source Control Graph](docs/screenshot-graph.png) タイトルバー右端の ☰ ボタン（または `m`）で
+セクションの表示を切り替えられ、各セクションのタイトルをクリックして折りたたみ／展開する
+こともできます。⟳、?、☰ アイコンはクリック可能で、ホバー時にハイライトされます。
+
+レイアウトはマウスにも対応しています。ファイルにホバーすると行がハイライトされ、
+クリックすると差分が表示されます。ハンクヘッダーの `Stage Hunk` をクリックすると
+そのハンクがステージされ、行のガターにある `+` / `−` をクリックするとその行だけが
+ステージ／アンステージされます（インライン／サイドバイサイドの両方）。メッセージ
+ボックスをクリックすると入力でき、コミットエリアは入力に応じて1行から10行まで伸びる
+枠付きのメッセージフィールドを使います（`Alt+Enter` で改行）。その下にコンパクトな
+`✓` / `▾` の分割ボタンがあります。編集中はフィールドの枠が青くなります。inlinegit は
+編集中にターミナルの実際のカーソルをフィールド内に置くので、IME の変換（日本語入力など）
+も入力ボックス内に表示されます。スクロールホイールはリストと差分を移動します。
+（ターミナルのテキスト選択は通常どおり修飾キー、macOS なら Option などで使えます。）
+
+未追跡ファイルはすべて追加のハンクとして表示されます。未追跡ファイルを破棄すると、
+削除するのではなく macOS のゴミ箱に移動します。
+
+## 設定
+
+`$XDG_CONFIG_HOME/inlinegit/config.toml`（または `~/.config/inlinegit/config.toml`）:
+
+```toml
+watch = true
+refresh_debounce_ms = 300
+context_lines = 3
+theme = "dark"             # または "terminal" でターミナルの16色を使う
+diff_mode = "auto"         # auto, inline, side-by-side
+sidebar_width = 36         # 任意。省略時はレスポンシブ
+show_repositories = true
+show_changes = true
+show_graph = true
+```
+
+サイドバー幅、セクションメニュー、`t` による差分レイアウトの変更は同じファイルに
+書き戻されるため、レイアウトは次回起動時に復元されます。ファイルはアトミックに
+書き換えられます。inlinegit 自身の UI 変更はファイルを置き換えるので、手書きの
+コメントは保持されません。
+
+`diff_mode = "auto"` は差分ペインが70桁以上ならサイドバイサイド、それ未満ならインラインを
+使います。`t` を押すと実行中に切り替えられます。
+
+設定は XDG の慣習（`$XDG_CONFIG_HOME`）に従います。これは macOS でも Linux でも
+CLI ツールで一般的な方式です。inlinegit は Homebrew のプレフィックス内には決して
+書き込みません。
+
+## 設計
+
+- **すべての git 操作は `git` CLI 経由。** コミットフック、フィルタ、credential
+  helper はターミナルとまったく同じように動作し、バイナリに C 依存はありません。
+- **ステータスは `git status --porcelain=v2 -z` から取得。** 人間向け出力のパースも、
+  クォートによる思わぬ落とし穴もありません。
+- **差分はファイル単位で要求する**ため、巨大なリポジトリでもツリー全体の差分を
+  生成しません。インライン／サイドバイサイドの両レイアウトは同じファイル単位の差分から
+  描画されるので、どちらの表示でもステージできます。
+- **部分ステージは最小パッチを組み立て**、選択した行だけを含めて
+  `git apply --cached` に渡します。アンステージと破棄は逆パッチを組み立てるので、
+  選択していない変更はそのまま残ります。
+- **未追跡ファイル**は VS Code と同様にすべて追加のハンクとして描画されます。
+- **レイアウトは VS Code の Source Control ビューに従います**: Changes セクション上部の
+  コミット入力、Changes の上に Staged Changes、右寄せのステータス文字、ステージ
+  アクション付きのハンクヘッダー、青いステータスバー。デフォルトのパレットは
+  ダークなエディタパレットで、`theme = "terminal"` を設定するとターミナルの色を
+  継承します。
+
+## 開発
+
+```sh
+cargo test
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo run -- .
+```
+
+`demo/` ディレクトリは手動で UI を確認するためのスクラッチリポジトリで、Git では
+無視されます。
+
+翻訳はこのファイルの隣に `README.<言語>.md` として置きます（日本語なら
+`README.ja.md`）。追加・更新するときは、各ファイル先頭の言語バーを揃えてください。
+
+### バージョニングとリリース
+
+inlinegit はセマンティックバージョニングを使います。Homebrew のバージョンは Git タグから、
+バイナリは `Cargo.toml` のバージョンを報告するので、両方を一緒に更新してください:
+
+1. `Cargo.toml` で `version = "0.1.1"` を設定する。
+2. `cargo check` を実行して、`Cargo.lock` に新しいバージョンを反映させる。
+3. コミットしてタグを付ける:
+
+```sh
+git add Cargo.toml Cargo.lock
+git commit -m "release: v0.1.1"
+git tag v0.1.1
+git push origin main --tags
+```
+
+その後 GitHub Actions（`.github/workflows/release.yml`）が次を行います:
+
+- `aarch64-apple-darwin` と `x86_64-apple-darwin` をビルドし、`lipo` で universal
+  バイナリにまとめる
+- tarball、チェックサム、記入済みの `inlinegit.rb` を含む GitHub リリースを公開する
+- Homebrew tap の `Formula/inlinegit.rb` を更新する
+
+リリースビルドは `macos-15-intel`（標準の Intel ランナー）で実行されます（macOS 13 は
+廃止され、このプロジェクトでは arm64 の標準ランナーが使えないため）。両アーキテクチャは
+クロスコンパイルされるので、生成されるバイナリは universal です。
+
+tap は `<owner>/homebrew-tap` です。formula の自動更新を有効にするには:
+
+1. `<owner>/homebrew-tap` を作成して GitHub に push する。
+2. tap に対する **Contents: Read and write** 権限の fine-grained トークンを作成し、
+   `TAP_TOKEN` リポジトリシークレットとして保存する。
+3. `v*` タグを push する。
+
+`TAP_TOKEN` がない場合でもリリースは成功し、tap の更新はログメッセージとともに
+スキップされます。別の tap 名を使うには、ワークフローの `TAP_REPOSITORY` を設定して
+ください。formula の homepage とダウンロード URL は実際のリポジトリから生成されます
+（`packaging/inlinegit.rb.in` の `@REPOSITORY@`）。
+
+### ロードマップと制限
+
+- リモート操作（fetch/pull/push）、ブランチ管理、スタッシュ、コンフリクト解決は
+  まだ実装されていません。
+- Graph は読み取り専用です（checkout、ブランチ作成、コミット操作はなし）。ファイル履歴と
+  blame は未実装です。
+- 展開した差分のギャップは、展開後に再び折りたたむことはできません。
+- 公開バイナリは macOS のみです。Linux はソースからビルドできる可能性がありますが、
+  テストもリリースもされていません。
+- tap なしの `brew install inlinegit` には homebrew-core への採用が必要です。現在の tap
+  formula はビルド済みの universal バイナリをインストールしますが、core formula は
+  ソースからビルドする必要があります。
+
+## ライセンス
+
+MIT
+
+## 商標
+
+Visual Studio Code は Microsoft Corporation の商標です。inlinegit は独立したプロジェクトで
+あり、Microsoft と提携しておらず、承認も受けていません。
