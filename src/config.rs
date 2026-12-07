@@ -1,11 +1,13 @@
+use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use serde::Deserialize;
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 
 /// User configuration, read from `$XDG_CONFIG_HOME/inlinegit/config.toml`
 /// (falling back to `~/.config/inlinegit/config.toml`).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     /// Watch the working tree and refresh automatically.
@@ -19,9 +21,15 @@ pub struct Config {
     /// Diff layout: auto (side-by-side on wide terminals), inline, or
     /// side-by-side.
     pub diff_mode: DiffMode,
+    /// Sidebar width in columns; `None` uses the responsive default.
+    pub sidebar_width: Option<u16>,
+    /// Section visibility at startup.
+    pub show_repositories: bool,
+    pub show_changes: bool,
+    pub show_graph: bool,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum DiffMode {
     #[default]
@@ -30,7 +38,7 @@ pub enum DiffMode {
     SideBySide,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemeKind {
     #[default]
@@ -46,11 +54,39 @@ impl Default for Config {
             context_lines: 3,
             theme: ThemeKind::Vscode,
             diff_mode: DiffMode::Auto,
+            sidebar_width: None,
+            show_repositories: true,
+            show_changes: true,
+            show_graph: true,
         }
     }
 }
 
 impl Config {
+    pub fn path() -> Option<PathBuf> {
+        config_path()
+    }
+
+    /// Persist the configuration, creating the parent directory if needed.
+    /// The file is rewritten atomically so a crash cannot leave it truncated.
+    pub fn save(&self) -> Result<()> {
+        let path = Self::path().context("could not determine the config path")?;
+        if let Some(directory) = path.parent() {
+            fs::create_dir_all(directory)
+                .with_context(|| format!("failed to create {}", directory.display()))?;
+        }
+        let body = toml::to_string_pretty(self).context("failed to serialise config")?;
+        let temporary = path.with_file_name("config.toml.tmp");
+        fs::write(
+            &temporary,
+            format!("# inlinegit configuration (rewritten when UI settings change)\n{body}"),
+        )
+        .with_context(|| format!("failed to write {}", temporary.display()))?;
+        fs::rename(&temporary, &path)
+            .with_context(|| format!("failed to replace {}", path.display()))?;
+        Ok(())
+    }
+
     pub fn load() -> Self {
         let Some(path) = config_path() else {
             return Self::default();

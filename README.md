@@ -115,15 +115,24 @@ moves it to the macOS Trash rather than deleting it outright.
 
 ## Configuration
 
-`~/.config/inlinegit/config.toml` (or `$XDG_CONFIG_HOME/inlinegit/config.toml`):
+`$XDG_CONFIG_HOME/inlinegit/config.toml` (or `~/.config/inlinegit/config.toml`):
 
 ```toml
 watch = true
 refresh_debounce_ms = 300
 context_lines = 3
-theme = "vscode"       # or "terminal" to use your terminal's 16 colours
-diff_mode = "auto"     # auto, inline, side-by-side
+theme = "vscode"           # or "terminal" for the terminal's 16 colours
+diff_mode = "auto"         # auto, inline, side-by-side
+sidebar_width = 36         # optional; omitted means responsive
+show_repositories = true
+show_changes = true
+show_graph = true
 ```
+
+Changing the sidebar width, the section menu or the `t` diff layout writes
+these values back to the same file, so the layout is restored on the next
+start. The file is rewritten atomically; inlinegit's own UI changes replace
+the file (hand-written comments are not preserved).
 
 `diff_mode = "auto"` uses side-by-side when the diff pane is at least 70
 columns wide and inline otherwise. Pressing `t` switches at runtime.

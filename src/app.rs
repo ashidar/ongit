@@ -224,6 +224,10 @@ impl App {
         let theme = Theme::for_kind(config.theme);
         let graph = Graph::load(&repo, 80).unwrap_or_default();
         let graph_cursor = graph.first_commit().unwrap_or(0);
+        let sidebar_width = config.sidebar_width;
+        let repos_visible = config.show_repositories;
+        let changes_visible = config.show_changes;
+        let graph_visible = config.show_graph;
         let mut app = Self {
             status,
             graph,
@@ -256,7 +260,7 @@ impl App {
             hover_line_action: None,
             hover_gap: None,
             diff_context: config.context_lines,
-            sidebar_width: None,
+            sidebar_width,
             terminal_width: 0,
             hover_divider: false,
             resizing_sidebar: false,
@@ -278,9 +282,9 @@ impl App {
             commit_options_open: false,
             commit_options_cursor: 0,
             hover_commit_option: None,
-            repos_visible: true,
-            changes_visible: true,
-            graph_visible: true,
+            repos_visible,
+            changes_visible,
+            graph_visible,
             side_by_side: false,
             fs: None,
             fs_pending: false,
@@ -779,6 +783,7 @@ impl App {
         self.diff_offset = 0;
         self.diff_anchor = None;
         self.focus = Focus::Diff;
+        self.persist_config();
     }
 
     fn toggle_diff_selection(&mut self) {
@@ -1187,7 +1192,10 @@ impl App {
                 }
             }
             MouseEventKind::Up(MouseButton::Left) => {
-                self.resizing_sidebar = false;
+                if self.resizing_sidebar {
+                    self.resizing_sidebar = false;
+                    self.persist_config();
+                }
             }
             MouseEventKind::Moved => self.update_hover(mouse.column, mouse.row),
             MouseEventKind::ScrollUp => self.on_scroll(mouse.column, mouse.row, -3),
@@ -1223,6 +1231,16 @@ impl App {
         self.commit();
     }
 
+    fn persist_config(&mut self) {
+        self.config.sidebar_width = self.sidebar_width;
+        self.config.show_repositories = self.repos_visible;
+        self.config.show_changes = self.changes_visible;
+        self.config.show_graph = self.graph_visible;
+        if let Err(err) = self.config.save() {
+            self.set_error(format!("failed to save config: {err:#}"));
+        }
+    }
+
     fn toggle_section(&mut self, index: usize) {
         self.menu_open = false;
         match index {
@@ -1255,6 +1273,7 @@ impl App {
             }
             _ => {}
         }
+        self.persist_config();
     }
 
     fn update_hover(&mut self, column: u16, row: u16) {
