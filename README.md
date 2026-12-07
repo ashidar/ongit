@@ -6,28 +6,7 @@ inlinegit is a TUI for everyday git work: see staged and unstaged changes, read
 diffs, stage files, hunks or individual lines, and commit — without leaving the
 keyboard.
 
-```text
-┌─────────────────────────────────┬───────────────────────────────────────────┐
-│ SOURCE CONTROL           ⟳ ? ☰  │ src/main.rs  Index ↔ Working Tree  t inline│
-│ ▾ REPOSITORIES                1 │  @@ -10,6 +10,8 @@           Stage Hunk     │
-│   ▤ my-app  ⑂ main             │   10   fn main() {      │  10   fn main() {  │
-│ ▾ CHANGES                     3 │   11 - println!("old"); │  11 + println!("new");│
-│ ╭─────────────────────────────╮ │   12   other();         │  12   other();    │
-│ │ Message (Enter to commit)   │ │                         │  13 + println!("extra");│
-│ ╰─────────────────────────────╯ │   13   }                │  14   }           │
-│                          ✓  ▾   │                                           │
-│  ▾ Staged Changes   1        −  │                                           │
-│    src/main.rs               M  │                                           │
-│  ▾ Changes   2         +   ↶    │                                           │
-│    notes.md                  ?  │                                           │
-│    README.md                 M  │                                           │
-│ ▾ GRAPH  ⑂ main               2 │                                           │
-│ * a1b2c3d  main fix: checkout   │                                           │
-│ * e4f5g6h  initial commit       │                                           │
-├─────────────────────────────────┴───────────────────────────────────────────┤
-│ ⑂ main    ● 1 staged    ● 2 changes                     space stage   ? help │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
+![inlinegit Source Control view](docs/screenshot-changes.png)
 
 Status: `0.1` (macOS). The Source Control view is split into **Repositories**,
 **Changes** and **Graph** sections like modern editors. Reading status and diffs,
@@ -101,7 +80,9 @@ grey thumb shows the range currently visible in the diff pane.
 
 The **Graph** section shows `git log --graph` for all refs. Move through it
 with `j` / `k` (or the wheel) and the selected commit's message and patch
-appear in the main pane. The ☰ button at the right of the *SOURCE CONTROL* title bar (or `m`) toggles
+appear in the main pane.
+
+![Source Control Graph](docs/screenshot-graph.png) The ☰ button at the right of the *SOURCE CONTROL* title bar (or `m`) toggles
 which sections are visible; each section title can also be clicked to collapse
 or expand it. The ⟳, ? and ☰ icons are clickable and highlight on hover.
 
