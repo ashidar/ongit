@@ -75,9 +75,10 @@ inlinegit ~/src/app  # or a specific path
 | `?` | help |
 | `q`, `Ctrl+C` | quit |
 
-The layout is also mouse-aware: click a file to show its diff, click
-`Stage Hunk` on a hunk header, click the message box to type, or click `✓` to
-commit. The scroll wheel moves through the list and the diff. (Terminal text
+The layout is also mouse-aware: hovering a file highlights the row, clicking
+it shows its diff, clicking `Stage Hunk` on a hunk header stages that hunk,
+clicking the message box lets you type, and clicking `✓` commits. The scroll
+wheel moves through the list and the diff. (Terminal text
 selection usually still works with the terminal's modifier key, e.g. Option on
 macOS.)
 

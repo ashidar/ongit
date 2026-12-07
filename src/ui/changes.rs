@@ -50,7 +50,10 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
                 selected_line = lines.len();
             }
             row_lines.push((lines.len(), item_index));
-            lines.push(file_row(change, group, selected, width, &theme, app.focus));
+            let hovered = app.hover_item == Some(item_index);
+            lines.push(file_row(
+                change, group, selected, hovered, width, &theme, app.focus,
+            ));
             item_index += 1;
         }
     }
@@ -119,6 +122,7 @@ fn file_row(
     change: &crate::git::status::Change,
     group: Group,
     selected: bool,
+    hovered: bool,
     width: usize,
     theme: &Theme,
     focus: Focus,
@@ -161,6 +165,8 @@ fn file_row(
             theme.inactive_selection
         };
         line = line.style(Style::default().bg(background).fg(theme.selection_text));
+    } else if hovered {
+        line = line.style(Style::default().bg(theme.hover));
     }
     line
 }

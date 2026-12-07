@@ -151,6 +151,7 @@ pub struct App {
     pub toast: Option<Toast>,
     pub should_quit: bool,
     pub hits: HitAreas,
+    pub hover_item: Option<usize>,
     fs: Option<FsWatcher>,
     fs_pending: bool,
     fs_last_event: Instant,
@@ -186,6 +187,7 @@ impl App {
             toast: None,
             should_quit: false,
             hits: HitAreas::default(),
+            hover_item: None,
             fs: None,
             fs_pending: false,
             fs_last_event: Instant::now(),
@@ -305,6 +307,7 @@ impl App {
     }
 
     pub fn on_key(&mut self, key: KeyEvent) -> Result<()> {
+        self.hover_item = None;
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.should_quit = true;
             return Ok(());
@@ -865,14 +868,26 @@ impl App {
     pub fn on_mouse(&mut self, mouse: MouseEvent) {
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => self.on_click(mouse.column, mouse.row),
+            MouseEventKind::Moved => self.update_hover(mouse.column, mouse.row),
             MouseEventKind::ScrollUp => self.on_scroll(mouse.column, mouse.row, -3),
             MouseEventKind::ScrollDown => self.on_scroll(mouse.column, mouse.row, 3),
             _ => {}
         }
     }
 
+    fn update_hover(&mut self, column: u16, row: u16) {
+        let position = Position::new(column, row);
+        self.hover_item = self
+            .hits
+            .rows
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
+    }
+
     fn on_click(&mut self, column: u16, row: u16) {
         let position = Position::new(column, row);
+        self.update_hover(column, row);
 
         if self.hits.commit_button.contains(position) {
             if self.message.is_empty() && !self.amend {
@@ -952,6 +967,7 @@ impl App {
     }
 
     fn on_scroll(&mut self, column: u16, row: u16, delta: isize) {
+        self.hover_item = None;
         let position = Position::new(column, row);
         if self.hits.diff.contains(position) {
             self.focus = Focus::Diff;
