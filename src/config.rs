@@ -16,6 +16,18 @@ pub struct Config {
     pub context_lines: u32,
     /// Colour palette: VS Code Dark+ or the terminal's own colours.
     pub theme: ThemeKind,
+    /// Diff layout: auto (side-by-side on wide terminals), inline, or
+    /// side-by-side.
+    pub diff_mode: DiffMode,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum DiffMode {
+    #[default]
+    Auto,
+    Inline,
+    SideBySide,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
@@ -33,6 +45,7 @@ impl Default for Config {
             refresh_debounce_ms: 300,
             context_lines: 3,
             theme: ThemeKind::Vscode,
+            diff_mode: DiffMode::Auto,
         }
     }
 }

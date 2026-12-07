@@ -1,17 +1,30 @@
 //! The right pane: a flat diff editor with a toolbar, hunk headers carrying
-//! stage actions, and VS Code's added/removed line backgrounds.
+//! stage actions, and VS Code's added/removed line backgrounds. Supports both
+//! inline and side-by-side layouts.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, DiffRow, Focus};
+use crate::config::DiffMode;
 use crate::git::diff::{DiffLine, FileDiff, Hunk, LineKind};
+use crate::ui::side_by_side;
 use crate::ui::theme::Theme;
 use crate::ui::{pad_spans, right_align};
+
+/// A visual row in the diff pane. `diff` holds the logical `DiffRow` indexes it
+/// represents, which is what the cursor, selection and mouse clicks use.
+pub(crate) struct RenderedRow {
+    pub line: Line<'static>,
+    pub hunk: Option<usize>,
+    pub diff: Vec<usize>,
+    /// Clickable areas as (x offset, width, logical row index).
+    pub hits: Vec<(usize, usize, usize)>,
+}
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = app.theme.clone();
@@ -22,17 +35,25 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     ])
     .split(area);
 
-    draw_toolbar(frame, rows[0], app, &theme);
-    frame.render_widget(
-        Block::default().style(Style::default().bg(theme.panel_border)),
-        rows[1],
-    );
-
     let content = rows[2];
+    let side_by_side = match app.config.diff_mode {
+        DiffMode::Auto => content.width >= 70,
+        DiffMode::Inline => false,
+        DiffMode::SideBySide => content.width >= 24,
+    };
+    app.side_by_side = side_by_side;
+
     app.diff_view_height = content.height as usize;
     app.hits.diff = content;
     app.hits.hunks.clear();
     app.hits.hunk_actions.clear();
+    app.hits.diff_lines.clear();
+
+    draw_toolbar(frame, rows[0], app, &theme, side_by_side);
+    frame.render_widget(
+        Block::default().style(Style::default().bg(theme.panel_border)),
+        rows[1],
+    );
 
     if let Some(error) = &app.diff_error {
         frame.render_widget(
@@ -78,9 +99,6 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     }
 
     let width = content.width as usize;
-    let number_width = number_width(diff);
-    let selection = app.diff_selection_range();
-    let cursor_focused = app.focus == Focus::Diff;
     let action = if app
         .current()
         .map(|(group, _)| group.staged())
@@ -91,61 +109,62 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         "Stage Hunk"
     };
 
-    let action_width = UnicodeWidthStr::width(action) + 1;
-    let mut hunk_lines: Vec<(usize, usize)> = Vec::new();
-    let mut lines = Vec::with_capacity(app.diff_rows.len());
-    for (index, row) in app.diff_rows.iter().enumerate() {
-        if let DiffRow::Hunk(hunk) = *row {
-            hunk_lines.push((index, hunk));
-        }
-        let mut line = match *row {
-            DiffRow::Mode => {
-                let mut spans = vec![Span::styled(
-                    format!("  {}", diff.mode_change.clone().unwrap_or_default()),
-                    Style::default().fg(theme.dim),
-                )];
-                pad_spans(&mut spans, width, Style::default());
-                Line::from(spans)
-            }
-            DiffRow::Hunk(hunk) => hunk_line(&diff.hunks[hunk], width, action, &theme),
-            DiffRow::Line { hunk, line } => {
-                diff_line(&diff.hunks[hunk].lines[line], width, number_width, &theme)
-            }
-        };
-
-        if let Some((start, end)) = selection
-            && index >= start
-            && index <= end
-        {
-            line = line.style(Style::default().bg(theme.selection));
-        }
-        if cursor_focused && index == app.diff_cursor {
-            line = line.style(
-                Style::default()
-                    .bg(theme.selection)
-                    .add_modifier(Modifier::BOLD),
-            );
-        }
-        lines.push(line);
-    }
+    let (hunk_rows, line_rows, mode_row) = index_rows(app, diff);
+    let mut rendered = if side_by_side {
+        side_by_side::build(
+            diff, width, action, &theme, &hunk_rows, &line_rows, mode_row,
+        )
+    } else {
+        inline_rows(
+            app, diff, width, action, &theme, &hunk_rows, &line_rows, mode_row,
+        )
+    };
 
     let height = content.height as usize;
+    let cursor_visual = rendered
+        .iter()
+        .position(|row| row.diff.contains(&app.diff_cursor));
+
     if height > 0 {
-        if cursor_focused {
-            if app.diff_cursor < app.diff_offset {
-                app.diff_offset = app.diff_cursor;
-            } else if app.diff_cursor >= app.diff_offset + height {
-                app.diff_offset = app.diff_cursor + 1 - height;
+        if app.focus == Focus::Diff
+            && let Some(cursor) = cursor_visual
+        {
+            if cursor < app.diff_offset {
+                app.diff_offset = cursor;
+            } else if cursor >= app.diff_offset + height {
+                app.diff_offset = cursor + 1 - height;
             }
         }
-        let max_offset = lines.len().saturating_sub(height);
+        let max_offset = rendered.len().saturating_sub(height);
         app.diff_offset = app.diff_offset.min(max_offset);
+    }
 
-        for (line, hunk) in hunk_lines {
-            if line < app.diff_offset || line >= app.diff_offset + height {
-                continue;
-            }
-            let y = content.y + (line - app.diff_offset) as u16;
+    let selection = app.diff_selection_range();
+    let cursor_focused = app.focus == Focus::Diff;
+    for row in &mut rendered {
+        let selected = selection.is_some_and(|(start, end)| {
+            row.diff
+                .iter()
+                .any(|index| *index >= start && *index <= end)
+        });
+        let is_cursor = cursor_focused && row.diff.contains(&app.diff_cursor);
+        if selected || is_cursor {
+            let line = std::mem::take(&mut row.line);
+            row.line = paint(line, theme.selection, is_cursor);
+        }
+    }
+
+    let action_width = UnicodeWidthStr::width(action) + 1;
+    for (index, row) in rendered.iter().enumerate() {
+        if index < app.diff_offset || index >= app.diff_offset + height.max(1) {
+            continue;
+        }
+        let y = content.y + (index - app.diff_offset) as u16;
+        if y >= content.y + content.height {
+            continue;
+        }
+
+        if let Some(hunk) = row.hunk {
             app.hits.hunks.push((
                 Rect {
                     x: content.x,
@@ -167,25 +186,95 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
                 ));
             }
         }
+
+        for (x, hit_width, diff_row) in &row.hits {
+            app.hits.diff_lines.push((
+                Rect {
+                    x: content.x + *x as u16,
+                    y,
+                    width: *hit_width as u16,
+                    height: 1,
+                },
+                *diff_row,
+            ));
+        }
     }
 
+    let lines: Vec<Line> = rendered.into_iter().map(|row| row.line).collect();
     frame.render_widget(
         Paragraph::new(lines).scroll((clamp_u16(app.diff_offset), 0)),
         content,
     );
 }
 
-fn draw_toolbar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+#[allow(clippy::too_many_arguments)]
+fn inline_rows(
+    app: &App,
+    diff: &FileDiff,
+    width: usize,
+    action: &str,
+    theme: &Theme,
+    hunk_rows: &[usize],
+    line_rows: &[Vec<usize>],
+    mode_row: Option<usize>,
+) -> Vec<RenderedRow> {
+    let number_width = number_width(diff);
+    let mut rows = Vec::new();
+
+    if let (Some(mode), Some(row)) = (&diff.mode_change, mode_row) {
+        let mut spans = vec![Span::styled(
+            format!("  {mode}"),
+            Style::default().fg(theme.dim),
+        )];
+        pad_spans(&mut spans, width, Style::default());
+        rows.push(RenderedRow {
+            line: Line::from(spans),
+            hunk: None,
+            diff: vec![row],
+            hits: vec![(0, width, row)],
+        });
+    }
+
+    for (hunk_index, hunk) in diff.hunks.iter().enumerate() {
+        rows.push(RenderedRow {
+            line: hunk_line(hunk, width, action, theme),
+            hunk: Some(hunk_index),
+            diff: vec![hunk_rows[hunk_index]],
+            hits: Vec::new(),
+        });
+
+        for (line_index, line) in hunk.lines.iter().enumerate() {
+            let diff_row = line_rows[hunk_index][line_index];
+            rows.push(RenderedRow {
+                line: diff_line(line, width, number_width, theme),
+                hunk: None,
+                diff: vec![diff_row],
+                hits: vec![(0, width, diff_row)],
+            });
+        }
+    }
+
+    let _ = app;
+    rows
+}
+
+fn draw_toolbar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, side_by_side: bool) {
     let (path, side) = match app.current() {
-        Some((group, change)) => (
-            change.path.clone(),
-            if group.staged() {
-                "Index"
+        Some((group, change)) => {
+            let side = if side_by_side {
+                if group.staged() {
+                    "HEAD ↔ Index".to_string()
+                } else {
+                    "Index ↔ Working Tree".to_string()
+                }
+            } else if group.staged() {
+                "Index".to_string()
             } else {
-                "Working Tree"
-            },
-        ),
-        None => ("Diff".to_string(), ""),
+                "Working Tree".to_string()
+            };
+            (change.path.clone(), side)
+        }
+        None => ("Diff".to_string(), String::new()),
     };
 
     let mut spans = vec![
@@ -198,9 +287,15 @@ fn draw_toolbar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     }
 
     let hints = if app.focus == Focus::Diff {
-        "space stage hunk   v select lines   esc clear   "
+        if side_by_side {
+            "space stage hunk   v select   t inline   "
+        } else {
+            "space stage hunk   v select   t 2-column   "
+        }
+    } else if side_by_side {
+        "tab diff   t inline   "
     } else {
-        "tab diff   "
+        "tab diff   t 2-column   "
     };
     right_align(
         &mut spans,
@@ -215,7 +310,28 @@ fn draw_toolbar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     );
 }
 
-fn hunk_line(hunk: &Hunk, width: usize, action: &str, theme: &Theme) -> Line<'static> {
+fn index_rows(app: &App, diff: &FileDiff) -> (Vec<usize>, Vec<Vec<usize>>, Option<usize>) {
+    let mut hunk_rows = vec![0usize; diff.hunks.len()];
+    let mut line_rows = vec![Vec::new(); diff.hunks.len()];
+    let mut mode_row = None;
+
+    for (index, row) in app.diff_rows.iter().enumerate() {
+        match *row {
+            DiffRow::Mode => mode_row = Some(index),
+            DiffRow::Hunk(hunk) => hunk_rows[hunk] = index,
+            DiffRow::Line { hunk, line } => {
+                if line_rows[hunk].len() <= line {
+                    line_rows[hunk].resize(line + 1, 0);
+                }
+                line_rows[hunk][line] = index;
+            }
+        }
+    }
+
+    (hunk_rows, line_rows, mode_row)
+}
+
+pub(crate) fn hunk_line(hunk: &Hunk, width: usize, action: &str, theme: &Theme) -> Line<'static> {
     let mut left = format!(
         " @@ -{},{} +{},{} @@",
         hunk.old_start, hunk.old_count, hunk.new_start, hunk.new_count
@@ -269,7 +385,24 @@ fn diff_line(line: &DiffLine, width: usize, number_width: usize, theme: &Theme) 
     Line::from(spans).style(Style::default().bg(background))
 }
 
-fn number_width(diff: &FileDiff) -> usize {
+/// Recolour every span, overriding added/removed backgrounds with the
+/// selection colour.
+fn paint(line: Line<'static>, background: Color, bold: bool) -> Line<'static> {
+    let spans: Vec<Span<'static>> = line
+        .spans
+        .into_iter()
+        .map(|mut span| {
+            span.style = span.style.bg(background);
+            if bold {
+                span.style = span.style.add_modifier(Modifier::BOLD);
+            }
+            span
+        })
+        .collect();
+    Line::from(spans)
+}
+
+pub(crate) fn number_width(diff: &FileDiff) -> usize {
     let max = diff
         .hunks
         .iter()
@@ -284,7 +417,7 @@ fn number_width(diff: &FileDiff) -> usize {
     max.to_string().len().max(3)
 }
 
-fn expand_tabs(text: &str) -> String {
+pub(crate) fn expand_tabs(text: &str) -> String {
     if !text.contains('\t') {
         return text.to_string();
     }

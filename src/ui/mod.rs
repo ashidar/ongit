@@ -6,6 +6,7 @@ pub mod changes;
 pub mod commit;
 pub mod diff;
 pub mod overlay;
+pub mod side_by_side;
 pub mod status;
 pub mod theme;
 

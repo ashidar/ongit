@@ -18,6 +18,7 @@ inlinegit — keys
   tab, h / l         sidebar → diff → commit message (and back)
   space              stage / unstage file, hunk or selected lines
   v                  select a line range in the diff (space to apply)
+  t                  toggle inline / side-by-side diff
   d                  discard working tree changes (asks first)
   D                  discard all working tree changes
   s / u              stage all / unstage all

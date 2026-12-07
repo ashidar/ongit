@@ -7,23 +7,24 @@ diffs, stage files, hunks or individual lines, and commit — without leaving th
 keyboard.
 
 ```text
-┌─────────────────────────────────┬──────────────────────────────────────────┐
-│ SOURCE CONTROL             ⟳ ?  │ src/main.rs    Working Tree              │
-│ ┌─────────────────────────────┐ │  @@ -10,6 +10,8 @@           Stage Hunk  │
-│ │ Message (Enter to commit)   │ │   10  10   fn main() {                   │
-│ └─────────────────────────────┘ │   11     -     println!("old");          │
-│  ▾ Staged Changes   1        −  │       12   +     println!("new");        │
-│    src/main.rs               M  │       13   +     println!("extra");      │
-│  ▾ Changes   2         +   ↶    │   12  14   }                             │
-│    notes.md                  ?  │                                          │
-│    README.md                 M  │                                          │
-├─────────────────────────────────┴──────────────────────────────────────────┤
-│ ⑂ main    ● 1 staged    ● 2 changes                    space stage   ? help│
-└────────────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────┬───────────────────────────────────────────┐
+│ SOURCE CONTROL             ⟳ ?  │ src/main.rs  Index ↔ Working Tree  t inline│
+│ ┌─────────────────────────────┐ │  @@ -10,6 +10,8 @@           Stage Hunk     │
+│ │ Message (Enter to commit)   │ │   10   fn main() {      │  10   fn main() {  │
+│ └─────────────────────────────┘ │   11 - println!("old"); │  11 + println!("new");│
+│  ▾ Staged Changes   1        −  │   12   other();         │  12   other();    │
+│    src/main.rs               M  │                         │  13 + println!("extra");│
+│  ▾ Changes   2         +   ↶    │   13   }                │  14   }           │
+│    notes.md                  ?  │                                           │
+│    README.md                 M  │                                           │
+├─────────────────────────────────┴───────────────────────────────────────────┤
+│ ⑂ main    ● 1 staged    ● 2 changes                     space stage   ? help│
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Status: `0.1` (macOS). Reading status and diffs, file/hunk/line staging,
-unstaging, discarding and committing with hooks are implemented. Remotes,
+Status: `0.1` (macOS). Reading status and diffs, inline and side-by-side diff
+views, file/hunk/line staging, unstaging, discarding and committing with hooks
+are implemented. Remotes,
 branches, stashes, conflict resolution and history are planned for later
 releases.
 
@@ -64,6 +65,7 @@ inlinegit ~/src/app  # or a specific path
 | `tab`, `h` / `l` | sidebar → diff → commit message |
 | `space` | stage / unstage the file, hunk or selected lines |
 | `v` | start a line-range selection in the diff |
+| `t` | toggle inline / side-by-side diff |
 | `d` | discard working tree changes (asks first) |
 | `D` | discard all working tree changes (asks first) |
 | `s` / `u` | stage all / unstage all |
@@ -93,8 +95,12 @@ moves it to the macOS Trash rather than deleting it outright.
 watch = true
 refresh_debounce_ms = 300
 context_lines = 3
-theme = "vscode"   # or "terminal" to use your terminal's 16 colours
+theme = "vscode"       # or "terminal" to use your terminal's 16 colours
+diff_mode = "auto"     # auto, inline, side-by-side
 ```
+
+`diff_mode = "auto"` uses side-by-side when the diff pane is at least 70
+columns wide and inline otherwise. Pressing `t` switches at runtime.
 
 ## Design
 
@@ -104,7 +110,8 @@ theme = "vscode"   # or "terminal" to use your terminal's 16 colours
 - **Status comes from `git status --porcelain=v2 -z`.** No parsing of
   human-readable output, no quoting surprises.
 - **Diffs are requested per file**, so huge repositories never produce a
-  whole-tree diff.
+  whole-tree diff. Both inline and side-by-side layouts are rendered from the
+  same per-file diff, so staging works in either view.
 - **Partial staging builds a minimal patch** containing only the selected lines
   and feeds it to `git apply --cached`. Unstage and discard build the reverse
   patch, so unselected changes stay exactly where they were.

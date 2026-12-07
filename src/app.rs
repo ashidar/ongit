@@ -113,6 +113,7 @@ pub struct HitAreas {
     pub diff: Rect,
     pub hunks: Vec<(Rect, usize)>,
     pub hunk_actions: Vec<(Rect, usize)>,
+    pub diff_lines: Vec<(Rect, usize)>,
 }
 
 #[derive(Debug)]
@@ -152,6 +153,7 @@ pub struct App {
     pub should_quit: bool,
     pub hits: HitAreas,
     pub hover_item: Option<usize>,
+    pub side_by_side: bool,
     fs: Option<FsWatcher>,
     fs_pending: bool,
     fs_last_event: Instant,
@@ -188,6 +190,7 @@ impl App {
             should_quit: false,
             hits: HitAreas::default(),
             hover_item: None,
+            side_by_side: false,
             fs: None,
             fs_pending: false,
             fs_last_event: Instant::now(),
@@ -380,6 +383,7 @@ impl App {
             KeyCode::Char('c') => self.begin_commit(false),
             KeyCode::Char('A') => self.begin_commit(true),
             KeyCode::Char('v') => self.toggle_diff_selection(),
+            KeyCode::Char('t') => self.toggle_diff_view(),
             KeyCode::Esc => self.diff_anchor = None,
             _ => {}
         }
@@ -562,6 +566,17 @@ impl App {
             }
             Err(err) => self.set_error(format!("unstage failed: {err}")),
         }
+    }
+
+    fn toggle_diff_view(&mut self) {
+        self.config.diff_mode = if self.side_by_side {
+            crate::config::DiffMode::Inline
+        } else {
+            crate::config::DiffMode::SideBySide
+        };
+        self.diff_offset = 0;
+        self.diff_anchor = None;
+        self.focus = Focus::Diff;
     }
 
     fn toggle_diff_selection(&mut self) {
@@ -945,7 +960,12 @@ impl App {
         if self.hits.diff.contains(position) {
             self.focus = Focus::Diff;
             self.editing = false;
-            let line = app_line_at(&self.hits, self.diff_offset, row, &self.diff_rows);
+            let line = self
+                .hits
+                .diff_lines
+                .iter()
+                .find(|(rect, _)| rect.contains(position))
+                .map(|(_, index)| *index);
             if let Some(line) = line {
                 self.diff_cursor = line;
                 self.diff_anchor = None;
@@ -1039,14 +1059,6 @@ pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result
         }
     }
     Ok(())
-}
-
-fn app_line_at(hits: &HitAreas, offset: usize, row: u16, rows: &[DiffRow]) -> Option<usize> {
-    if row < hits.diff.y {
-        return None;
-    }
-    let index = offset + usize::from(row - hits.diff.y);
-    (index < rows.len()).then_some(index)
 }
 
 fn first_line(text: &str) -> String {
