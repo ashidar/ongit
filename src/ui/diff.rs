@@ -12,6 +12,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::app::{App, DiffRow, Focus};
 use crate::config::DiffMode;
 use crate::git::diff::{DiffLine, FileDiff, Hunk, LineKind};
+use crate::git::graph::CommitDetail;
 use crate::ui::side_by_side;
 use crate::ui::theme::Theme;
 use crate::ui::{pad_spans, right_align};
@@ -57,6 +58,20 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         Block::default().style(Style::default().bg(theme.panel_border)),
         rows[1],
     );
+
+    if app.show_commit {
+        match app.commit_detail.clone() {
+            Some(commit) => render_commit(frame, content, app, &commit, &theme),
+            None => frame.render_widget(
+                Paragraph::new(Span::styled(
+                    "  Loading commit…",
+                    Style::default().fg(theme.dim).bg(theme.editor_bg),
+                )),
+                content,
+            ),
+        }
+        return;
+    }
 
     if let Some(error) = &app.diff_error {
         frame.render_widget(
@@ -322,22 +337,31 @@ pub(crate) fn gutter_glyph(kind: LineKind, staged: bool, can_stage_line: bool) -
 }
 
 fn draw_toolbar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, side_by_side: bool) {
-    let (path, side) = match app.current() {
-        Some((group, change)) => {
-            let side = if side_by_side {
-                if group.staged() {
-                    "HEAD ↔ Index".to_string()
+    let (path, side) = if app.show_commit {
+        let hash = app
+            .commit_detail
+            .as_ref()
+            .map(|commit| commit.short_hash().to_string())
+            .unwrap_or_else(|| "Commit".to_string());
+        (hash, "Commit".to_string())
+    } else {
+        match app.current() {
+            Some((group, change)) => {
+                let side = if side_by_side {
+                    if group.staged() {
+                        "HEAD ↔ Index".to_string()
+                    } else {
+                        "Index ↔ Working Tree".to_string()
+                    }
+                } else if group.staged() {
+                    "Index".to_string()
                 } else {
-                    "Index ↔ Working Tree".to_string()
-                }
-            } else if group.staged() {
-                "Index".to_string()
-            } else {
-                "Working Tree".to_string()
-            };
-            (change.path.clone(), side)
+                    "Working Tree".to_string()
+                };
+                (change.path.clone(), side)
+            }
+            None => ("Diff".to_string(), String::new()),
         }
-        None => ("Diff".to_string(), String::new()),
     };
 
     let mut spans = vec![
@@ -349,7 +373,13 @@ fn draw_toolbar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, side_by
         spans.push(Span::styled(side, Style::default().fg(theme.dim)));
     }
 
-    let hints = if app.focus == Focus::Diff {
+    let hints = if app.show_commit {
+        if app.focus == Focus::Diff {
+            "j/k scroll   tab message   "
+        } else {
+            "j/k commits   tab diff   "
+        }
+    } else if app.focus == Focus::Diff {
         if side_by_side {
             "space stage hunk   v select   t inline   "
         } else {
@@ -482,6 +512,94 @@ pub(crate) fn action_span(
         }
         None => Span::styled("  ", Style::default().bg(background)),
     }
+}
+
+fn render_commit(
+    frame: &mut Frame,
+    area: Rect,
+    app: &mut App,
+    commit: &CommitDetail,
+    theme: &Theme,
+) {
+    let width = area.width as usize;
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled("commit ", Style::default().fg(theme.dim)),
+            Span::styled(
+                commit.hash.clone(),
+                Style::default().fg(theme.badge_modified),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("Author: ", Style::default().fg(theme.dim)),
+            Span::styled(commit.author.clone(), Style::default().fg(theme.text)),
+        ]),
+        Line::from(vec![
+            Span::styled("Date:   ", Style::default().fg(theme.dim)),
+            Span::styled(commit.age.clone(), Style::default().fg(theme.text)),
+        ]),
+        Line::from(""),
+    ];
+
+    for message_line in commit.message.lines().take(24) {
+        lines.push(Line::from(Span::styled(
+            message_line.to_string(),
+            Style::default().fg(theme.text),
+        )));
+    }
+    lines.push(Line::from(""));
+
+    for line in &commit.diff {
+        lines.push(commit_diff_line(line, width, theme));
+    }
+
+    app.commit_lines = lines.len();
+    let height = area.height as usize;
+    let max_offset = lines.len().saturating_sub(height);
+    app.diff_offset = app.diff_offset.min(max_offset);
+
+    frame.render_widget(
+        Paragraph::new(lines).scroll((clamp_u16(app.diff_offset), 0)),
+        area,
+    );
+}
+
+fn commit_diff_line(line: &str, width: usize, theme: &Theme) -> Line<'static> {
+    let (foreground, background, bold) = if line.starts_with("diff --git") {
+        (theme.accent, theme.editor_bg, true)
+    } else if line.starts_with("@@") {
+        (theme.hunk_fg, theme.hunk_bg, false)
+    } else if line.starts_with("+++")
+        || line.starts_with("---")
+        || line.starts_with("index ")
+        || line.starts_with("new file mode")
+        || line.starts_with("deleted file mode")
+        || line.starts_with("old mode")
+        || line.starts_with("new mode")
+        || line.starts_with("similarity index")
+        || line.starts_with("rename ")
+        || line.contains(" | ")
+        || line.contains("files changed")
+    {
+        (theme.dim, theme.editor_bg, false)
+    } else if line.starts_with('+') {
+        (theme.added_fg, theme.added_bg, false)
+    } else if line.starts_with('-') {
+        (theme.removed_fg, theme.removed_bg, false)
+    } else {
+        (theme.text, theme.editor_bg, false)
+    };
+
+    let mut spans = vec![Span::styled(
+        line.to_string(),
+        Style::default().fg(foreground),
+    )];
+    pad_spans(&mut spans, width, Style::default());
+    let mut style = Style::default().bg(background);
+    if bold {
+        style = style.add_modifier(Modifier::BOLD);
+    }
+    Line::from(spans).style(style)
 }
 
 /// Recolour every span, overriding added/removed backgrounds with the

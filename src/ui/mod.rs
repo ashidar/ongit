@@ -5,7 +5,9 @@
 pub mod changes;
 pub mod commit;
 pub mod diff;
+pub mod graph;
 pub mod overlay;
+pub mod repositories;
 pub mod side_by_side;
 pub mod status;
 pub mod theme;
@@ -83,25 +85,48 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         separator,
     );
 
+    let changes_block = if app.changes_open { 5 } else { 0 };
+    let graph_body = if app.graph_open && body.height >= 20 {
+        (u32::from(body.height) * 28 / 100).clamp(4, 12) as u16
+    } else {
+        0
+    };
+
     let rows = Layout::vertical([
         Constraint::Length(1), // view title
-        Constraint::Length(1), // gap
-        Constraint::Length(4), // commit input
-        Constraint::Length(1), // gap
-        Constraint::Min(3),    // change groups
+        Constraint::Length(1), // repositories header
+        Constraint::Length(if app.repos_open { 1 } else { 0 }),
+        Constraint::Length(1), // changes header
+        Constraint::Length(changes_block),
+        if app.changes_open {
+            Constraint::Min(3)
+        } else {
+            Constraint::Length(0)
+        },
+        Constraint::Length(1), // graph header
+        Constraint::Length(graph_body),
     ])
     .split(sidebar);
 
     draw_title(frame, rows[0], app);
 
-    let input = Rect {
-        x: sidebar.x + 1,
-        width: sidebar.width.saturating_sub(2),
-        ..rows[2]
-    };
-    commit::render(frame, input, app);
+    repositories::render(frame, rows[1], (rows[2].height > 0).then_some(rows[2]), app);
 
-    changes::render(frame, rows[4], app);
+    changes::render_header(frame, rows[3], app);
+    if app.changes_open {
+        let input = Rect {
+            x: sidebar.x + 1,
+            y: rows[4].y,
+            width: sidebar.width.saturating_sub(2),
+            height: 4,
+        };
+        commit::render(frame, input, app);
+        changes::render(frame, rows[5], app);
+    } else {
+        app.list_view_height = 0;
+    }
+
+    graph::render(frame, rows[6], rows[7], app);
     diff::render(frame, main, app);
     status::render(frame, status_area, app);
 }
@@ -139,10 +164,16 @@ pub(crate) fn pad_spans(spans: &mut Vec<Span>, width: usize, style: Style) {
     }
 }
 
-pub(crate) fn right_align(spans: &mut Vec<Span>, width: usize, right: &str, style: Style) {
-    let used = span_width(spans) + UnicodeWidthStr::width(right);
+pub(crate) fn right_align(
+    spans: &mut Vec<Span>,
+    width: usize,
+    right: impl Into<String>,
+    style: Style,
+) {
+    let right = right.into();
+    let used = span_width(spans) + UnicodeWidthStr::width(right.as_str());
     if used < width {
         spans.push(Span::raw(" ".repeat(width - used)));
     }
-    spans.push(Span::styled(right.to_string(), style));
+    spans.push(Span::styled(right, style));
 }

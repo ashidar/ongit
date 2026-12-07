@@ -17,6 +17,7 @@ use ratatui::layout::{Position, Rect};
 use crate::config::Config;
 use crate::git::Repo;
 use crate::git::diff::{self, FileDiff, Side};
+use crate::git::graph::{CommitDetail, Graph};
 use crate::git::ops;
 use crate::git::patch::{self, Direction, HunkSelection};
 use crate::git::status::{self, Change, Status};
@@ -54,6 +55,7 @@ impl Group {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
     Changes,
+    Graph,
     Diff,
 }
 
@@ -115,6 +117,11 @@ pub struct HitAreas {
     pub hunk_actions: Vec<(Rect, usize)>,
     pub diff_lines: Vec<(Rect, usize)>,
     pub line_actions: Vec<(Rect, usize)>,
+    pub repositories_header: Rect,
+    pub repositories_row: Rect,
+    pub changes_header: Rect,
+    pub graph_header: Rect,
+    pub graph_rows: Vec<(Rect, usize)>,
 }
 
 #[derive(Debug)]
@@ -155,6 +162,17 @@ pub struct App {
     pub hits: HitAreas,
     pub hover_item: Option<usize>,
     pub hover_line_action: Option<usize>,
+    pub hover_graph: Option<usize>,
+    pub graph: Graph,
+    pub graph_cursor: usize,
+    pub graph_offset: usize,
+    pub graph_view_height: usize,
+    pub repos_open: bool,
+    pub changes_open: bool,
+    pub graph_open: bool,
+    pub commit_detail: Option<CommitDetail>,
+    pub show_commit: bool,
+    pub commit_lines: usize,
     pub side_by_side: bool,
     fs: Option<FsWatcher>,
     fs_pending: bool,
@@ -165,8 +183,12 @@ impl App {
     pub fn new(repo: Repo, config: Config) -> Result<Self> {
         let status = Status::load(&repo)?;
         let theme = Theme::for_kind(config.theme);
+        let graph = Graph::load(&repo, 80).unwrap_or_default();
+        let graph_cursor = graph.first_commit().unwrap_or(0);
         let mut app = Self {
             status,
+            graph,
+            graph_cursor,
             theme,
             staged: Vec::new(),
             changes: Vec::new(),
@@ -193,6 +215,15 @@ impl App {
             hits: HitAreas::default(),
             hover_item: None,
             hover_line_action: None,
+            hover_graph: None,
+            graph_offset: 0,
+            graph_view_height: 0,
+            repos_open: true,
+            changes_open: true,
+            graph_open: true,
+            commit_detail: None,
+            show_commit: false,
+            commit_lines: 0,
             side_by_side: false,
             fs: None,
             fs_pending: false,
@@ -244,10 +275,53 @@ impl App {
                     }
                 }
                 self.reload_diff();
+                self.reload_graph();
             }
             Err(err) => self.set_error(format!("refresh failed: {err:#}")),
         }
         self.fs_pending = false;
+    }
+
+    fn reload_graph(&mut self) {
+        let previous = self
+            .graph
+            .line(self.graph_cursor)
+            .and_then(|line| line.hash.clone());
+        match Graph::load(&self.repo, 80) {
+            Ok(graph) => {
+                self.graph = graph;
+                self.graph_cursor = previous
+                    .and_then(|hash| {
+                        self.graph
+                            .lines
+                            .iter()
+                            .position(|line| line.hash.as_deref() == Some(hash.as_str()))
+                    })
+                    .or_else(|| self.graph.first_commit())
+                    .unwrap_or(0);
+            }
+            Err(_) => {
+                self.graph = Graph::default();
+                self.graph_cursor = 0;
+            }
+        }
+
+        if self.show_commit {
+            let hash = self
+                .commit_detail
+                .as_ref()
+                .map(|detail| detail.hash.clone());
+            match hash {
+                Some(hash) => match CommitDetail::load(&self.repo, &hash) {
+                    Ok(detail) => self.commit_detail = Some(detail),
+                    Err(_) => {
+                        self.show_commit = false;
+                        self.commit_detail = None;
+                    }
+                },
+                None => self.show_commit = false,
+            }
+        }
     }
 
     fn rebuild_lists(&mut self) {
@@ -315,6 +389,7 @@ impl App {
     pub fn on_key(&mut self, key: KeyEvent) -> Result<()> {
         self.hover_item = None;
         self.hover_line_action = None;
+        self.hover_graph = None;
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.should_quit = true;
             return Ok(());
@@ -359,12 +434,15 @@ impl App {
             KeyCode::Char('r') => self.refresh(),
             KeyCode::Tab => match self.focus {
                 Focus::Changes => {
-                    if self.diff.is_some() || self.diff_error.is_some() {
+                    if self.graph_open && self.graph.commit_count() > 0 {
+                        self.focus = Focus::Graph;
+                    } else if self.diff.is_some() || self.diff_error.is_some() {
                         self.focus = Focus::Diff;
                     } else {
                         self.editing = true;
                     }
                 }
+                Focus::Graph => self.focus = Focus::Diff,
                 Focus::Diff => self.editing = true,
             },
             KeyCode::Char('h') | KeyCode::Left => self.focus = Focus::Changes,
@@ -388,7 +466,13 @@ impl App {
             KeyCode::Char('A') => self.begin_commit(true),
             KeyCode::Char('v') => self.toggle_diff_selection(),
             KeyCode::Char('t') => self.toggle_diff_view(),
-            KeyCode::Esc => self.diff_anchor = None,
+            KeyCode::Esc => {
+                if self.focus == Focus::Graph {
+                    self.focus = Focus::Changes;
+                } else {
+                    self.diff_anchor = None;
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -470,13 +554,20 @@ impl App {
     }
 
     fn on_space(&mut self) {
+        if self.show_commit {
+            return;
+        }
         match self.focus {
             Focus::Changes => self.toggle_stage(),
             Focus::Diff => self.apply_diff_action(),
+            Focus::Graph => {}
         }
     }
 
     fn on_discard_all(&mut self) {
+        if self.show_commit || self.focus == Focus::Graph {
+            return;
+        }
         if self.changes.is_empty() {
             self.set_info("No working tree changes to discard".to_string());
             return;
@@ -495,6 +586,9 @@ impl App {
     }
 
     fn on_discard(&mut self) {
+        if self.show_commit || self.focus == Focus::Graph {
+            return;
+        }
         let Some((group, change)) = self.current().cloned() else {
             return;
         };
@@ -584,7 +678,7 @@ impl App {
     }
 
     fn toggle_diff_selection(&mut self) {
-        if self.focus != Focus::Diff {
+        if self.focus != Focus::Diff || self.show_commit {
             return;
         }
         if self.diff_anchor.is_some() {
@@ -740,6 +834,7 @@ impl App {
     }
 
     fn begin_commit(&mut self, amend: bool) {
+        self.changes_open = true;
         if amend {
             if !ops::has_head(&self.repo) {
                 self.set_error("There is no commit to amend yet".to_string());
@@ -783,6 +878,8 @@ impl App {
                 self.amend = false;
                 self.cursor = 0;
                 self.list_offset = 0;
+                self.show_commit = false;
+                self.commit_detail = None;
                 self.refresh();
                 self.set_info(format!("Committed {oid}"));
             }
@@ -798,6 +895,12 @@ impl App {
     fn move_cursor(&mut self, delta: isize) {
         match self.focus {
             Focus::Diff => {
+                if self.show_commit {
+                    let max = self.max_commit_offset();
+                    self.diff_offset =
+                        (self.diff_offset as isize + delta).clamp(0, max as isize) as usize;
+                    return;
+                }
                 if self.diff_rows.is_empty() {
                     return;
                 }
@@ -805,6 +908,7 @@ impl App {
                 self.diff_cursor =
                     (self.diff_cursor as isize + delta).clamp(0, max as isize) as usize;
             }
+            Focus::Graph => self.move_graph(delta),
             Focus::Changes => {
                 if self.items.is_empty() {
                     return;
@@ -813,6 +917,8 @@ impl App {
                 let next = (self.cursor as isize + delta).clamp(0, max as isize) as usize;
                 if next != self.cursor {
                     self.cursor = next;
+                    self.show_commit = false;
+                    self.commit_detail = None;
                     self.reload_diff();
                 }
                 self.ensure_cursor_visible();
@@ -822,7 +928,20 @@ impl App {
 
     fn jump(&mut self, last: bool) {
         match self.focus {
+            Focus::Graph => {
+                if let Some(index) = if last {
+                    self.graph.last_commit()
+                } else {
+                    self.graph.first_commit()
+                } {
+                    self.select_commit(index);
+                }
+            }
             Focus::Diff => {
+                if self.show_commit {
+                    self.diff_offset = if last { self.max_commit_offset() } else { 0 };
+                    return;
+                }
                 if !self.diff_rows.is_empty() {
                     self.diff_cursor = if last { self.diff_rows.len() - 1 } else { 0 };
                 }
@@ -834,6 +953,8 @@ impl App {
                 let next = if last { self.items.len() - 1 } else { 0 };
                 if next != self.cursor {
                     self.cursor = next;
+                    self.show_commit = false;
+                    self.commit_detail = None;
                     self.reload_diff();
                 }
                 self.ensure_cursor_visible();
@@ -843,11 +964,65 @@ impl App {
 
     fn page(&mut self, direction: isize) {
         match self.focus {
+            Focus::Graph => {
+                let step = self.graph_view_height.max(1) as isize;
+                self.move_graph(direction * step);
+            }
             Focus::Diff => {
+                if self.show_commit {
+                    let step = (self.diff_view_height.max(1) as isize - 1).max(1);
+                    self.move_cursor(direction * step);
+                    return;
+                }
                 let step = (self.diff_view_height.max(1) as isize - 1).max(1);
                 self.move_cursor(direction * step);
             }
             Focus::Changes => self.move_cursor(direction * 10),
+        }
+    }
+
+    fn max_commit_offset(&self) -> usize {
+        self.commit_lines.saturating_sub(self.diff_view_height)
+    }
+
+    fn move_graph(&mut self, delta: isize) {
+        if delta == 0 {
+            return;
+        }
+        let mut index = self.graph_cursor;
+        let mut moved = false;
+        for _ in 0..delta.unsigned_abs() {
+            match self.graph.step(index, delta.signum()) {
+                Some(next) => {
+                    index = next;
+                    moved = true;
+                }
+                None => break,
+            }
+        }
+        if moved {
+            self.select_commit(index);
+        }
+    }
+
+    fn select_commit(&mut self, index: usize) {
+        let Some(hash) = self.graph.line(index).and_then(|line| line.hash.clone()) else {
+            return;
+        };
+        self.graph_cursor = index;
+        self.focus = Focus::Graph;
+        self.editing = false;
+        self.diff_anchor = None;
+        self.diff_offset = 0;
+        match CommitDetail::load(&self.repo, &hash) {
+            Ok(detail) => {
+                self.commit_detail = Some(detail);
+                self.show_commit = true;
+            }
+            Err(err) => {
+                self.show_commit = false;
+                self.set_error(format!("failed to load commit: {err:#}"));
+            }
         }
     }
 
@@ -905,6 +1080,12 @@ impl App {
         self.hover_line_action = self
             .hits
             .line_actions
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
+        self.hover_graph = self
+            .hits
+            .graph_rows
             .iter()
             .find(|(rect, _)| rect.contains(position))
             .map(|(_, index)| *index);
@@ -989,6 +1170,43 @@ impl App {
             return;
         }
 
+        if self.hits.repositories_header.contains(position) {
+            self.repos_open = !self.repos_open;
+            return;
+        }
+        if self.hits.repositories_row.contains(position) {
+            self.focus = Focus::Changes;
+            self.editing = false;
+            return;
+        }
+        if self.hits.changes_header.contains(position) {
+            self.changes_open = !self.changes_open;
+            if !self.changes_open {
+                self.editing = false;
+            }
+            return;
+        }
+        if self.hits.graph_header.contains(position) {
+            self.graph_open = !self.graph_open;
+            if self.graph_open {
+                self.focus = Focus::Graph;
+            } else if self.focus == Focus::Graph {
+                self.focus = Focus::Changes;
+            }
+            return;
+        }
+
+        let graph_hit = self
+            .hits
+            .graph_rows
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
+        if let Some(index) = graph_hit {
+            self.select_commit(index);
+            return;
+        }
+
         let action_hit = self
             .hits
             .line_actions
@@ -1009,6 +1227,8 @@ impl App {
         if let Some(index) = row_hit {
             self.editing = false;
             self.focus = Focus::Changes;
+            self.show_commit = false;
+            self.commit_detail = None;
             if index != self.cursor {
                 self.cursor = index;
                 self.reload_diff();
@@ -1042,6 +1262,9 @@ impl App {
         if self.hits.diff.contains(position) {
             self.focus = Focus::Diff;
             self.editing = false;
+            if self.show_commit {
+                return;
+            }
             let line = self
                 .hits
                 .diff_lines
@@ -1071,8 +1294,17 @@ impl App {
     fn on_scroll(&mut self, column: u16, row: u16, delta: isize) {
         self.hover_item = None;
         self.hover_line_action = None;
+        self.hover_graph = None;
         let position = Position::new(column, row);
-        if self.hits.diff.contains(position) {
+
+        if self
+            .hits
+            .graph_rows
+            .iter()
+            .any(|(rect, _)| rect.contains(position))
+        {
+            self.move_graph(delta.signum());
+        } else if self.hits.diff.contains(position) {
             self.focus = Focus::Diff;
             self.editing = false;
             self.move_cursor(delta);

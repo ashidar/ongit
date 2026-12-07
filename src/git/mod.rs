@@ -5,6 +5,7 @@
 //! makes it trivial to test the UI against a real repository.
 
 pub mod diff;
+pub mod graph;
 pub mod ops;
 pub mod patch;
 pub mod status;

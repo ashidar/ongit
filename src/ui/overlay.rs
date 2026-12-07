@@ -15,7 +15,7 @@ inlinegit — keys
   j / k, Up / Down   move selection / diff cursor
   g / G              jump to first / last
   PgUp / PgDn        page up / down
-  tab, h / l         sidebar → diff → commit message (and back)
+  tab                changes → graph → diff → commit message
   space              stage / unstage file, hunk or selected lines
   v                  select a line range in the diff (space to apply)
   t                  toggle inline / side-by-side diff
@@ -30,8 +30,14 @@ inlinegit — keys
   ?                  this help
   q, Ctrl+C          quit
 
+  graph
+  j / k              move through commits (shows the commit)
+  tab                jump from the graph to the diff / back
+
 mouse
   click a file       select it and show its diff
+  click a commit     show that commit in the diff pane
+  click a title      collapse / expand a section
   click Stage Hunk   stage / unstage that hunk
   click + / −        stage / unstage that single line
   click the message  place the cursor in the commit message

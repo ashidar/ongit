@@ -7,6 +7,7 @@ use tempfile::TempDir;
 
 use inlinegit::git::Repo;
 use inlinegit::git::diff::{self, LineKind, Side};
+use inlinegit::git::graph::{CommitDetail, Graph};
 use inlinegit::git::ops;
 use inlinegit::git::patch::{self, Direction, HunkSelection};
 use inlinegit::git::status::{Kind, Status};
@@ -515,4 +516,40 @@ fn partial_unstaging_and_discarding_selected_lines() {
     ops::apply_patch(&repo, &patch, false).expect("discard selected");
     let contents = std::fs::read_to_string(fixture.root.join("file.txt")).unwrap();
     assert!(!contents.contains("new"), "contents: {contents}");
+}
+
+#[test]
+fn graph_lists_commits_and_commit_detail_includes_patch() {
+    let fixture = Fixture::new();
+    fixture.write("first.txt", "one\n");
+    fixture.commit("first");
+    fixture.write("second.txt", "two\n");
+    fixture.commit("second");
+    fixture.write("third.txt", "three\n");
+    fixture.commit("third");
+
+    let repo = fixture.repo();
+    let graph = Graph::load(&repo, 10).expect("graph");
+    assert_eq!(graph.commit_count(), 3);
+    assert!(graph.first_commit().is_some());
+    assert_eq!(
+        graph
+            .lines
+            .iter()
+            .filter(|line| line.hash.is_some())
+            .count(),
+        3
+    );
+
+    let third = graph
+        .lines
+        .iter()
+        .find(|line| line.subject == "third")
+        .expect("third commit");
+    let hash = third.hash.clone().expect("hash");
+    let detail = CommitDetail::load(&repo, &hash).expect("detail");
+    assert!(detail.message.contains("third"));
+    let patch = detail.diff.join("\n");
+    assert!(patch.contains("third.txt"));
+    assert!(patch.contains("+three"));
 }

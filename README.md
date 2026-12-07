@@ -9,22 +9,29 @@ keyboard.
 ```text
 ┌─────────────────────────────────┬───────────────────────────────────────────┐
 │ SOURCE CONTROL             ⟳ ?  │ src/main.rs  Index ↔ Working Tree  t inline│
-│ ┌─────────────────────────────┐ │  @@ -10,6 +10,8 @@           Stage Hunk     │
-│ │ Message (Enter to commit)   │ │   10   fn main() {      │  10   fn main() {  │
-│ └─────────────────────────────┘ │   11 - println!("old"); │  11 + println!("new");│
-│  ▾ Staged Changes   1        −  │   12   other();         │  12   other();    │
-│    src/main.rs               M  │                         │  13 + println!("extra");│
-│  ▾ Changes   2         +   ↶    │   13   }                │  14   }           │
+│ ▾ REPOSITORIES                1 │  @@ -10,6 +10,8 @@           Stage Hunk     │
+│   ▤ my-app  ⑂ main             │   10   fn main() {      │  10   fn main() {  │
+│ ▾ CHANGES                     3 │   11 - println!("old"); │  11 + println!("new");│
+│ ┌─────────────────────────────┐ │   12   other();         │  12   other();    │
+│ │ Message (Enter to commit)   │ │                         │  13 + println!("extra");│
+│ └─────────────────────────────┘ │   13   }                │  14   }           │
+│  ▾ Staged Changes   1        −  │                                           │
+│    src/main.rs               M  │                                           │
+│  ▾ Changes   2         +   ↶    │                                           │
 │    notes.md                  ?  │                                           │
 │    README.md                 M  │                                           │
+│ ▾ GRAPH  ⑂ main               2 │                                           │
+│ * a1b2c3d  main fix: checkout   │                                           │
+│ * e4f5g6h  initial commit       │                                           │
 ├─────────────────────────────────┴───────────────────────────────────────────┤
-│ ⑂ main    ● 1 staged    ● 2 changes                     space stage   ? help│
+│ ⑂ main    ● 1 staged    ● 2 changes                     space stage   ? help │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Status: `0.1` (macOS). Reading status and diffs, inline and side-by-side diff
-views, file/hunk/line staging, unstaging, discarding and committing with hooks
-are implemented. Remotes,
+Status: `0.1` (macOS). The Source Control view is split into **Repositories**,
+**Changes** and **Graph** sections like VS Code. Reading status and diffs,
+inline and side-by-side diff views, file/hunk/line staging, unstaging,
+discarding, committing with hooks, and browsing commit history are implemented. Remotes,
 branches, stashes, conflict resolution and history are planned for later
 releases.
 
@@ -62,7 +69,8 @@ inlinegit ~/src/app  # or a specific path
 | `j` / `k`, `↑` / `↓` | move selection / diff cursor |
 | `g` / `G` | first / last |
 | `PgUp` / `PgDn` | page |
-| `tab`, `h` / `l` | sidebar → diff → commit message |
+| `tab` | changes → graph → diff → commit message |
+| `h` / `l` | sidebar / diff |
 | `space` | stage / unstage the file, hunk or selected lines |
 | `v` | start a line-range selection in the diff |
 | `t` | toggle inline / side-by-side diff |
@@ -76,6 +84,11 @@ inlinegit ~/src/app  # or a specific path
 | `L` | git command log |
 | `?` | help |
 | `q`, `Ctrl+C` | quit |
+
+The **Graph** section shows `git log --graph` for all refs. Move through it
+with `j` / `k` (or the wheel) and the selected commit's message and patch
+appear in the main pane. Repository, Changes and Graph titles can be clicked to
+collapse or expand them.
 
 The layout is also mouse-aware: hovering a file highlights the row, clicking
 it shows its diff, clicking `Stage Hunk` on a hunk header stages that hunk,

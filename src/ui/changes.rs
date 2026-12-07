@@ -9,6 +9,29 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+pub fn render_header(frame: &mut Frame, area: Rect, app: &mut App) {
+    let theme = app.theme.clone();
+    app.hits.changes_header = area;
+    let mut spans = vec![
+        Span::raw(" "),
+        Span::styled(
+            if app.changes_open { "▾ " } else { "▸ " },
+            Style::default().fg(theme.dim),
+        ),
+        Span::styled(
+            "CHANGES",
+            Style::default().fg(theme.dim).add_modifier(Modifier::BOLD),
+        ),
+    ];
+    right_align(
+        &mut spans,
+        area.width as usize,
+        format!("{} ", app.staged.len() + app.changes.len()),
+        Style::default().fg(theme.dim),
+    );
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = app.theme.clone();
     app.list_view_height = area.height as usize;

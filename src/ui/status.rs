@@ -53,6 +53,14 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
 
     let hints = if app.editing {
         "enter commit   alt+enter newline   esc cancel "
+    } else if app.focus == Focus::Graph {
+        "j/k commits   tab changes   esc changes "
+    } else if app.show_commit {
+        if app.focus == Focus::Diff {
+            "j/k scroll   tab message "
+        } else {
+            "j/k commits   tab diff "
+        }
     } else if app.focus == Focus::Diff {
         "space stage hunk   v select lines   tab list "
     } else {
