@@ -1,0 +1,913 @@
+//! Application state, input handling and the main event loop.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use ratatui::DefaultTerminal;
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+use crate::config::Config;
+use crate::git::Repo;
+use crate::git::diff::{self, FileDiff, Side};
+use crate::git::ops;
+use crate::git::patch::{self, Direction, HunkSelection};
+use crate::git::status::{self, Change, Status};
+use crate::input::Input;
+use crate::ui;
+
+/// Which list a change belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Staged,
+    Changes,
+}
+
+impl Group {
+    pub fn title(self) -> &'static str {
+        match self {
+            Group::Staged => "Staged Changes",
+            Group::Changes => "Changes",
+        }
+    }
+
+    pub fn side(self) -> Side {
+        match self {
+            Group::Staged => Side::Staged,
+            Group::Changes => Side::Unstaged,
+        }
+    }
+
+    pub fn staged(self) -> bool {
+        self == Group::Staged
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    Changes,
+    Diff,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overlay {
+    Help,
+    Log,
+}
+
+/// A rendered row in the diff pane. Used for cursor placement and selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiffRow {
+    Mode,
+    Hunk(usize),
+    Line { hunk: usize, line: usize },
+}
+
+/// Modal confirmation, used for destructive actions.
+#[derive(Debug, Clone)]
+pub enum Confirm {
+    Discard(Change),
+    StageAllAndCommit,
+}
+
+impl Confirm {
+    pub fn message(&self) -> String {
+        match self {
+            Confirm::Discard(change) if change.kind == status::Kind::Untracked => {
+                format!(
+                    "Delete untracked file?\n\n{}\n\nIt will be moved to the Trash.",
+                    change.path
+                )
+            }
+            Confirm::Discard(change) => format!(
+                "Discard changes in {}?\n\nThis cannot be undone.",
+                change.path
+            ),
+            Confirm::StageAllAndCommit => {
+                "Nothing is staged.\n\nStage all changes and commit?".to_string()
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Toast {
+    pub text: String,
+    pub error: bool,
+    pub until: Instant,
+}
+
+pub struct App {
+    pub repo: Repo,
+    pub config: Config,
+    pub status: Status,
+    pub staged: Vec<Change>,
+    pub changes: Vec<Change>,
+    /// Flattened, navigable list: staged entries first, then working tree.
+    pub items: Vec<(Group, Change)>,
+    pub cursor: usize,
+    pub focus: Focus,
+    pub diff: Option<FileDiff>,
+    pub diff_error: Option<String>,
+    pub diff_rows: Vec<DiffRow>,
+    pub diff_cursor: usize,
+    pub diff_anchor: Option<usize>,
+    pub diff_offset: usize,
+    pub diff_view_height: usize,
+    pub list_offset: usize,
+    pub list_view_height: usize,
+    pub overlay: Option<Overlay>,
+    pub overlay_offset: usize,
+    pub confirm: Option<Confirm>,
+    pub message: Input,
+    pub editing: bool,
+    pub amend: bool,
+    pub toast: Option<Toast>,
+    pub should_quit: bool,
+    fs: Option<FsWatcher>,
+    fs_pending: bool,
+    fs_last_event: Instant,
+}
+
+impl App {
+    pub fn new(repo: Repo, config: Config) -> Result<Self> {
+        let status = Status::load(&repo)?;
+        let mut app = Self {
+            status,
+            staged: Vec::new(),
+            changes: Vec::new(),
+            items: Vec::new(),
+            cursor: 0,
+            focus: Focus::Changes,
+            diff: None,
+            diff_error: None,
+            diff_rows: Vec::new(),
+            diff_cursor: 0,
+            diff_anchor: None,
+            diff_offset: 0,
+            diff_view_height: 0,
+            list_offset: 0,
+            list_view_height: 0,
+            overlay: None,
+            overlay_offset: 0,
+            confirm: None,
+            message: Input::default(),
+            editing: false,
+            amend: false,
+            toast: None,
+            should_quit: false,
+            fs: None,
+            fs_pending: false,
+            fs_last_event: Instant::now(),
+            repo,
+            config,
+        };
+        app.rebuild_lists();
+        if app.config.watch {
+            match FsWatcher::new(app.repo.root(), app.repo.git_dir()) {
+                Ok(watcher) => app.fs = Some(watcher),
+                Err(err) => app.set_error(format!("file watching disabled: {err}")),
+            }
+        }
+        app.reload_diff();
+        Ok(app)
+    }
+
+    pub fn list(&self, group: Group) -> &[Change] {
+        match group {
+            Group::Staged => &self.staged,
+            Group::Changes => &self.changes,
+        }
+    }
+
+    pub fn current(&self) -> Option<&(Group, Change)> {
+        self.items.get(self.cursor)
+    }
+
+    /// Reload status, preserving the selection by (group, path). If an entry
+    /// moved between groups (after staging, for example), follow it.
+    pub fn refresh(&mut self) {
+        match Status::load(&self.repo) {
+            Ok(status) => {
+                let previous = self
+                    .items
+                    .get(self.cursor)
+                    .map(|(group, change)| (*group, change.path.clone()));
+                self.status = status;
+                self.rebuild_lists();
+                if let Some((group, path)) = previous {
+                    let same_group = self
+                        .items
+                        .iter()
+                        .position(|(g, c)| *g == group && c.path == path);
+                    let same_path = self.items.iter().position(|(_, c)| c.path == path);
+                    if let Some(index) = same_group.or(same_path) {
+                        self.cursor = index;
+                    }
+                }
+                self.reload_diff();
+            }
+            Err(err) => self.set_error(format!("refresh failed: {err:#}")),
+        }
+        self.fs_pending = false;
+    }
+
+    fn rebuild_lists(&mut self) {
+        self.staged = self.status.staged().cloned().collect();
+        self.changes = self.status.unstaged().cloned().collect();
+        self.items = self
+            .staged
+            .iter()
+            .cloned()
+            .map(|change| (Group::Staged, change))
+            .chain(
+                self.changes
+                    .iter()
+                    .cloned()
+                    .map(|change| (Group::Changes, change)),
+            )
+            .collect();
+        if self.items.is_empty() {
+            self.cursor = 0;
+        } else {
+            self.cursor = self.cursor.min(self.items.len() - 1);
+        }
+    }
+
+    fn reload_diff(&mut self) {
+        self.diff = None;
+        self.diff_error = None;
+        self.diff_rows.clear();
+        self.diff_cursor = 0;
+        self.diff_anchor = None;
+        self.diff_offset = 0;
+
+        let Some((group, change)) = self.current().cloned() else {
+            return;
+        };
+        if change.kind == status::Kind::Unmerged {
+            self.diff_error = Some(format!(
+                "{}: {} — conflict resolution is not available yet",
+                change.path,
+                change.description()
+            ));
+            return;
+        }
+
+        match diff::load(&self.repo, &change, group.side(), self.config.context_lines) {
+            Ok(diff) => {
+                if diff.mode_change.is_some() {
+                    self.diff_rows.push(DiffRow::Mode);
+                }
+                for (hunk_index, hunk) in diff.hunks.iter().enumerate() {
+                    self.diff_rows.push(DiffRow::Hunk(hunk_index));
+                    for line_index in 0..hunk.lines.len() {
+                        self.diff_rows.push(DiffRow::Line {
+                            hunk: hunk_index,
+                            line: line_index,
+                        });
+                    }
+                }
+                self.diff = Some(diff);
+            }
+            Err(err) => self.diff_error = Some(format!("{err:#}")),
+        }
+    }
+
+    pub fn on_key(&mut self, key: KeyEvent) -> Result<()> {
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            self.should_quit = true;
+            return Ok(());
+        }
+
+        if self.confirm.is_some() {
+            self.handle_confirm_key(key);
+            return Ok(());
+        }
+
+        if self.editing {
+            self.handle_edit_key(key);
+            return Ok(());
+        }
+
+        if self.overlay.is_some() {
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Enter => self.overlay = None,
+                KeyCode::Char('j') | KeyCode::Down => {
+                    self.overlay_offset = self.overlay_offset.saturating_add(1)
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    self.overlay_offset = self.overlay_offset.saturating_sub(1)
+                }
+                KeyCode::PageDown => self.overlay_offset = self.overlay_offset.saturating_add(10),
+                KeyCode::PageUp => self.overlay_offset = self.overlay_offset.saturating_sub(10),
+                _ => {}
+            }
+            return Ok(());
+        }
+
+        match key.code {
+            KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Char('?') => {
+                self.overlay = Some(Overlay::Help);
+                self.overlay_offset = 0;
+            }
+            KeyCode::Char('L') => {
+                self.overlay = Some(Overlay::Log);
+                self.overlay_offset = 0;
+            }
+            KeyCode::Char('r') => self.refresh(),
+            KeyCode::Tab => {
+                self.focus = match self.focus {
+                    Focus::Changes => Focus::Diff,
+                    Focus::Diff => Focus::Changes,
+                };
+            }
+            KeyCode::Char('h') | KeyCode::Left => self.focus = Focus::Changes,
+            KeyCode::Char('l') | KeyCode::Right => {
+                if self.diff.is_some() || self.diff_error.is_some() {
+                    self.focus = Focus::Diff;
+                }
+            }
+            KeyCode::Char('j') | KeyCode::Down => self.move_cursor(1),
+            KeyCode::Char('k') | KeyCode::Up => self.move_cursor(-1),
+            KeyCode::Char('g') | KeyCode::Home => self.jump(false),
+            KeyCode::Char('G') | KeyCode::End => self.jump(true),
+            KeyCode::PageDown => self.page(1),
+            KeyCode::PageUp => self.page(-1),
+            KeyCode::Char(' ') => self.on_space(),
+            KeyCode::Char('d') => self.on_discard(),
+            KeyCode::Char('s') => self.stage_all_changes(),
+            KeyCode::Char('u') => self.unstage_all_changes(),
+            KeyCode::Char('c') => self.begin_commit(false),
+            KeyCode::Char('A') => self.begin_commit(true),
+            KeyCode::Char('v') => self.toggle_diff_selection(),
+            KeyCode::Esc => self.diff_anchor = None,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn handle_edit_key(&mut self, key: KeyEvent) {
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+
+        match key.code {
+            KeyCode::Esc => self.editing = false,
+            KeyCode::Enter if alt || shift => self.message.insert_newline(),
+            KeyCode::Enter => self.commit(),
+            KeyCode::Char('u') if control => self.message.clear(),
+            KeyCode::Char(ch) if !control => self.message.insert(ch),
+            KeyCode::Backspace => self.message.backspace(),
+            KeyCode::Delete => self.message.delete(),
+            KeyCode::Left => self.message.left(),
+            KeyCode::Right => self.message.right(),
+            KeyCode::Home => self.message.home(),
+            KeyCode::End => self.message.end(),
+            _ => {}
+        }
+    }
+
+    fn handle_confirm_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+                if let Some(confirm) = self.confirm.take() {
+                    self.run_confirm(confirm);
+                }
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc | KeyCode::Char('q') => {
+                self.confirm = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn run_confirm(&mut self, confirm: Confirm) {
+        match confirm {
+            Confirm::Discard(change) => match ops::discard(&self.repo, &change) {
+                Ok(()) => {
+                    self.refresh();
+                    self.set_info(format!("Discarded {}", change.path));
+                }
+                Err(err) => self.set_error(format!("discard failed: {err}")),
+            },
+            Confirm::StageAllAndCommit => {
+                if let Err(err) = ops::stage_all(&self.repo) {
+                    self.set_error(format!("stage failed: {err}"));
+                    return;
+                }
+                self.refresh();
+                self.commit();
+            }
+        }
+    }
+
+    fn on_space(&mut self) {
+        match self.focus {
+            Focus::Changes => self.toggle_stage(),
+            Focus::Diff => self.apply_diff_action(),
+        }
+    }
+
+    fn on_discard(&mut self) {
+        let Some((group, change)) = self.current().cloned() else {
+            return;
+        };
+        if self.focus == Focus::Diff {
+            if group == Group::Staged {
+                self.set_info("File is staged — unstage it before discarding".to_string());
+                return;
+            }
+            self.apply_diff_discard();
+            return;
+        }
+        if group == Group::Staged {
+            self.set_info("File is staged — press space to unstage it".to_string());
+            return;
+        }
+        if change.kind == status::Kind::Unmerged {
+            self.set_error("Resolve the conflict before discarding it".to_string());
+            return;
+        }
+        self.confirm = Some(Confirm::Discard(change));
+    }
+
+    fn toggle_stage(&mut self) {
+        let Some((group, change)) = self.current().cloned() else {
+            return;
+        };
+        if change.kind == status::Kind::Unmerged {
+            self.set_error("Resolve the conflict before staging it".to_string());
+            return;
+        }
+        let result = if group == Group::Staged {
+            ops::unstage(&self.repo, &change.path)
+        } else {
+            ops::stage(&self.repo, &change.path)
+        };
+        match result {
+            Ok(()) => {
+                let verb = if group == Group::Staged {
+                    "Unstaged"
+                } else {
+                    "Staged"
+                };
+                self.refresh();
+                self.set_info(format!("{verb} {}", change.path));
+            }
+            Err(err) => self.set_error(format!("{err}")),
+        }
+    }
+
+    fn stage_all_changes(&mut self) {
+        if self.changes.is_empty() {
+            self.set_info("No working tree changes to stage".to_string());
+            return;
+        }
+        match ops::stage_all(&self.repo) {
+            Ok(()) => {
+                self.refresh();
+                self.set_info("Staged all changes".to_string());
+            }
+            Err(err) => self.set_error(format!("stage failed: {err}")),
+        }
+    }
+
+    fn unstage_all_changes(&mut self) {
+        if self.staged.is_empty() {
+            self.set_info("Nothing is staged".to_string());
+            return;
+        }
+        match ops::unstage_all(&self.repo) {
+            Ok(()) => {
+                self.refresh();
+                self.set_info("Unstaged all changes".to_string());
+            }
+            Err(err) => self.set_error(format!("unstage failed: {err}")),
+        }
+    }
+
+    fn toggle_diff_selection(&mut self) {
+        if self.focus != Focus::Diff {
+            return;
+        }
+        if self.diff_anchor.is_some() {
+            self.diff_anchor = None;
+        } else if !self.diff_rows.is_empty() {
+            self.diff_anchor = Some(self.diff_cursor);
+            self.set_info("Select lines with j/k, then space to apply".to_string());
+        }
+    }
+
+    fn apply_diff_action(&mut self) {
+        let Some((group, change)) = self.current().cloned() else {
+            return;
+        };
+        if change.kind == status::Kind::Unmerged {
+            self.set_error("Resolve the conflict before staging it".to_string());
+            return;
+        }
+        let direction = if group == Group::Staged {
+            Direction::Unstage
+        } else {
+            Direction::Stage
+        };
+        self.apply_selection(&change, direction);
+    }
+
+    fn apply_diff_discard(&mut self) {
+        let Some((group, change)) = self.current().cloned() else {
+            return;
+        };
+        if group == Group::Staged {
+            self.set_info("File is staged — unstage it before discarding".to_string());
+            return;
+        }
+        if change.kind == status::Kind::Untracked {
+            self.confirm = Some(Confirm::Discard(change));
+            return;
+        }
+        self.apply_selection(&change, Direction::Discard);
+    }
+
+    fn apply_selection(&mut self, change: &Change, direction: Direction) {
+        // Untracked files have no index entry to patch, so hunk-level actions
+        // fall back to whole-file staging.
+        if change.kind == status::Kind::Untracked {
+            let result = match direction {
+                Direction::Stage => ops::stage(&self.repo, &change.path),
+                _ => ops::unstage(&self.repo, &change.path),
+            };
+            match result {
+                Ok(()) => {
+                    self.refresh();
+                    self.set_info(format!("Updated {}", change.path));
+                }
+                Err(err) => self.set_error(format!("{err}")),
+            }
+            return;
+        }
+
+        let Some(diff) = self.diff.as_ref() else {
+            self.set_error("No diff to apply".to_string());
+            return;
+        };
+        let Some(selection) = self.diff_selection() else {
+            // Binary files and mode-only changes have no hunks; operate on
+            // the whole file instead.
+            let result = match direction {
+                Direction::Stage => ops::stage(&self.repo, &change.path),
+                Direction::Unstage => ops::unstage(&self.repo, &change.path),
+                Direction::Discard => ops::discard(&self.repo, change),
+            };
+            match result {
+                Ok(()) => {
+                    self.refresh();
+                    self.set_info(format!("Updated {}", change.path));
+                }
+                Err(err) => self.set_error(format!("{err}")),
+            }
+            return;
+        };
+
+        let Some(patch) = patch::build(diff, &selection, direction) else {
+            self.set_info("Nothing to apply".to_string());
+            return;
+        };
+        let what = if self.diff_anchor.is_some() {
+            "selected lines"
+        } else {
+            "hunk"
+        };
+        match ops::apply_patch(&self.repo, &patch, direction.cached()) {
+            Ok(()) => {
+                self.refresh();
+                let verb = match direction {
+                    Direction::Stage => "Staged",
+                    Direction::Unstage => "Unstaged",
+                    Direction::Discard => "Discarded",
+                };
+                self.set_info(format!("{verb} {what} in {}", change.path));
+            }
+            Err(err) => self.set_error(format!(
+                "patch failed: {} — the file may have changed (press r to refresh)",
+                first_line(&err.to_string())
+            )),
+        }
+    }
+
+    fn diff_selection(&self) -> Option<Vec<HunkSelection>> {
+        if self.diff_rows.is_empty() {
+            return None;
+        }
+
+        if self.diff_anchor.is_none() {
+            let hunk = match self.diff_rows.get(self.diff_cursor)? {
+                DiffRow::Hunk(hunk) => *hunk,
+                DiffRow::Line { hunk, .. } => *hunk,
+                DiffRow::Mode => return None,
+            };
+            return Some(vec![HunkSelection { hunk, lines: None }]);
+        }
+
+        let anchor = self.diff_anchor?;
+        let (start, end) = (anchor.min(self.diff_cursor), anchor.max(self.diff_cursor));
+        let mut whole = BTreeSet::new();
+        let mut lines: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for row in &self.diff_rows[start..=end.min(self.diff_rows.len() - 1)] {
+            match *row {
+                DiffRow::Hunk(hunk) => {
+                    whole.insert(hunk);
+                }
+                DiffRow::Line { hunk, line } => lines.entry(hunk).or_default().push(line),
+                DiffRow::Mode => {}
+            }
+        }
+
+        let mut selection = Vec::new();
+        for hunk in whole {
+            selection.push(HunkSelection { hunk, lines: None });
+        }
+        for (hunk, lines) in lines {
+            if !selection.iter().any(|selected| selected.hunk == hunk) {
+                selection.push(HunkSelection {
+                    hunk,
+                    lines: Some(lines),
+                });
+            }
+        }
+        selection.sort_by_key(|selected| selected.hunk);
+        if selection.is_empty() {
+            return None;
+        }
+        Some(selection)
+    }
+
+    fn begin_commit(&mut self, amend: bool) {
+        if amend {
+            if !ops::has_head(&self.repo) {
+                self.set_error("There is no commit to amend yet".to_string());
+                return;
+            }
+            match ops::last_commit_message(&self.repo) {
+                Ok(message) => {
+                    if self.message.is_empty() || !self.editing {
+                        self.message.set(&message);
+                    }
+                }
+                Err(err) => {
+                    self.set_error(format!("failed to read HEAD message: {err}"));
+                    return;
+                }
+            }
+        }
+        self.amend = amend;
+        self.editing = true;
+    }
+
+    fn commit(&mut self) {
+        let message = self.message.text();
+        if message.trim().is_empty() {
+            self.set_error("Commit message is empty".to_string());
+            return;
+        }
+        if self.staged.is_empty() && !self.amend {
+            if self.changes.is_empty() {
+                self.set_error("Nothing to commit — the working tree is clean".to_string());
+            } else {
+                self.confirm = Some(Confirm::StageAllAndCommit);
+            }
+            return;
+        }
+
+        match ops::commit(&self.repo, &message, self.amend) {
+            Ok(oid) => {
+                self.message.clear();
+                self.editing = false;
+                self.amend = false;
+                self.cursor = 0;
+                self.list_offset = 0;
+                self.refresh();
+                self.set_info(format!("Committed {oid}"));
+            }
+            Err(err) => {
+                self.set_error(format!(
+                    "commit failed: {} (L for the full log)",
+                    first_line(&err.to_string())
+                ));
+            }
+        }
+    }
+
+    fn move_cursor(&mut self, delta: isize) {
+        match self.focus {
+            Focus::Diff => {
+                if self.diff_rows.is_empty() {
+                    return;
+                }
+                let max = self.diff_rows.len() - 1;
+                self.diff_cursor =
+                    (self.diff_cursor as isize + delta).clamp(0, max as isize) as usize;
+            }
+            Focus::Changes => {
+                if self.items.is_empty() {
+                    return;
+                }
+                let max = self.items.len() - 1;
+                let next = (self.cursor as isize + delta).clamp(0, max as isize) as usize;
+                if next != self.cursor {
+                    self.cursor = next;
+                    self.reload_diff();
+                }
+                self.ensure_cursor_visible();
+            }
+        }
+    }
+
+    fn jump(&mut self, last: bool) {
+        match self.focus {
+            Focus::Diff => {
+                if !self.diff_rows.is_empty() {
+                    self.diff_cursor = if last { self.diff_rows.len() - 1 } else { 0 };
+                }
+            }
+            Focus::Changes => {
+                if self.items.is_empty() {
+                    return;
+                }
+                let next = if last { self.items.len() - 1 } else { 0 };
+                if next != self.cursor {
+                    self.cursor = next;
+                    self.reload_diff();
+                }
+                self.ensure_cursor_visible();
+            }
+        }
+    }
+
+    fn page(&mut self, direction: isize) {
+        match self.focus {
+            Focus::Diff => {
+                let step = (self.diff_view_height.max(1) as isize - 1).max(1);
+                self.move_cursor(direction * step);
+            }
+            Focus::Changes => self.move_cursor(direction * 10),
+        }
+    }
+
+    fn ensure_cursor_visible(&mut self) {
+        if self.list_view_height == 0 {
+            return;
+        }
+        let height = self.list_view_height;
+        if let Some((group, change)) = self.current() {
+            let mut line = 0;
+            for group_of_list in [Group::Staged, Group::Changes] {
+                let list = self.list(group_of_list);
+                if list.is_empty() {
+                    continue;
+                }
+                line += 1; // section header
+                for candidate in list {
+                    if group_of_list == *group && candidate.path == change.path {
+                        if line < self.list_offset {
+                            self.list_offset = line;
+                        } else if line >= self.list_offset + height {
+                            self.list_offset = line + 1 - height;
+                        }
+                        return;
+                    }
+                    line += 1;
+                }
+            }
+        }
+    }
+
+    pub fn diff_selection_range(&self) -> Option<(usize, usize)> {
+        self.diff_anchor
+            .map(|anchor| (anchor.min(self.diff_cursor), anchor.max(self.diff_cursor)))
+    }
+
+    pub fn set_error(&mut self, text: String) {
+        self.toast = Some(Toast {
+            text,
+            error: true,
+            until: Instant::now() + Duration::from_secs(8),
+        });
+    }
+
+    pub fn set_info(&mut self, text: String) {
+        self.toast = Some(Toast {
+            text,
+            error: false,
+            until: Instant::now() + Duration::from_secs(4),
+        });
+    }
+
+    fn tick(&mut self) {
+        if let Some(watcher) = &self.fs
+            && watcher.drain()
+        {
+            self.fs_pending = true;
+            self.fs_last_event = Instant::now();
+        }
+        if self.fs_pending && self.fs_last_event.elapsed() >= self.config.debounce() {
+            self.refresh();
+        }
+        if self
+            .toast
+            .as_ref()
+            .is_some_and(|toast| Instant::now() >= toast.until)
+        {
+            self.toast = None;
+        }
+    }
+}
+
+/// Entry point for the TUI loop. The terminal is initialised and restored by
+/// `main`, so panics in here are still cleaned up by ratatui's panic hook.
+pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result<()> {
+    let mut app = App::new(repo, config)?;
+    loop {
+        terminal.draw(|frame| ui::draw(frame, &mut app))?;
+
+        if event::poll(Duration::from_millis(250))?
+            && let Event::Key(key) = event::read()?
+            && key.kind == KeyEventKind::Press
+        {
+            app.on_key(key)?;
+        }
+
+        app.tick();
+        if app.should_quit {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn first_line(text: &str) -> String {
+    text.lines().next().unwrap_or("").trim().to_string()
+}
+
+/// Filesystem watcher that only reports changes relevant to `git status`.
+struct FsWatcher {
+    _watcher: RecommendedWatcher,
+    rx: Receiver<()>,
+}
+
+impl FsWatcher {
+    fn new(root: &Path, git_dir: &Path) -> notify::Result<Self> {
+        let (tx, rx) = channel();
+        let git_dir = git_dir.to_path_buf();
+        let mut watcher =
+            notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+                if let Ok(event) = result
+                    && event.paths.iter().any(|path| is_relevant(path, &git_dir))
+                {
+                    let _ = tx.send(());
+                }
+            })?;
+        watcher.watch(root, RecursiveMode::Recursive)?;
+        Ok(Self {
+            _watcher: watcher,
+            rx,
+        })
+    }
+
+    fn drain(&self) -> bool {
+        let mut any = false;
+        while self.rx.try_recv().is_ok() {
+            any = true;
+        }
+        any
+    }
+}
+
+/// Ignore the noisy parts of `.git` (objects, logs, hooks) but notice refs,
+/// the index and in-progress operations.
+fn is_relevant(path: &Path, git_dir: &Path) -> bool {
+    let Ok(relative) = path.strip_prefix(git_dir) else {
+        return true;
+    };
+    let relative = relative.to_string_lossy();
+    matches!(
+        relative.as_ref(),
+        "index"
+            | "HEAD"
+            | "ORIG_HEAD"
+            | "MERGE_HEAD"
+            | "FETCH_HEAD"
+            | "CHERRY_PICK_HEAD"
+            | "REVERT_HEAD"
+            | "COMMIT_EDITMSG"
+            | "packed-refs"
+            | "MERGE_MSG"
+    ) || relative.starts_with("refs")
+        || relative.starts_with("rebase-merge")
+        || relative.starts_with("rebase-apply")
+}

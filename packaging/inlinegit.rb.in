@@ -1,0 +1,18 @@
+class Inlinegit < Formula
+  desc "VS Code-like source control in your terminal"
+  homepage "https://github.com/zer0/inlinegit"
+  url "https://github.com/zer0/inlinegit/releases/download/v@VERSION@/inlinegit-v@VERSION@-universal-apple-darwin.tar.gz"
+  sha256 "@SHA256@"
+  license "MIT"
+
+  depends_on "git"
+  depends_on :macos
+
+  def install
+    bin.install "inlinegit"
+  end
+
+  test do
+    assert_match "inlinegit", shell_output("#{bin}/inlinegit --version")
+  end
+end

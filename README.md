@@ -1,0 +1,114 @@
+# inlinegit
+
+VS Code's Source Control view, in your terminal.
+
+inlinegit is a TUI for everyday git work: see staged and unstaged changes, read
+diffs, stage files, hunks or individual lines, and commit — without leaving the
+keyboard.
+
+```text
+┌ inlinegit  my-app  ⑂ main ↑2 ↓1   1 staged · 2 changes ─────────────┐
+├ Source Control ──────────────┬ src/main.rs (staged) ───────────────┤
+│ ▾ Staged Changes  1          │ @@ -10,6 +10,8 @@ fn main() {        │
+│   M   src/main.rs            │    let cfg = Config::load();        │
+│ ▾ Changes  2                 │  - println!("old");                 │
+│   M   src/main.rs            │  + println!("new");                 │
+│   ?   notes.md               │  + println!("extra");               │
+├──────────────────────────────┴─────────────────────────────────────┤
+│ Message: fix: handle empty repositories            (c to commit)   │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+Status: `0.1` (macOS). Reading status and diffs, file/hunk/line staging,
+unstaging, discarding and committing with hooks are implemented. Remotes,
+branches, stashes, conflict resolution and history are planned for later
+releases.
+
+## Install
+
+A Homebrew tap is planned:
+
+```sh
+brew install zer0/tap/inlinegit
+```
+
+Until then, every release ships a universal (Apple Silicon + Intel) tarball and
+a ready-to-use formula. Download `inlinegit-<version>-universal-apple-darwin.tar.gz`
+and `inlinegit.rb` from the release, then:
+
+```sh
+brew install --formula ./inlinegit.rb
+```
+
+From a checkout:
+
+```sh
+cargo install --path .
+```
+
+## Usage
+
+```sh
+inlinegit            # open the repository containing the current directory
+inlinegit ~/src/app  # or a specific path
+```
+
+| Key | Action |
+| --- | --- |
+| `j` / `k`, `↑` / `↓` | move selection / diff cursor |
+| `g` / `G` | first / last |
+| `PgUp` / `PgDn` | page |
+| `tab`, `h` / `l` | switch focus between list and diff |
+| `space` | stage / unstage the file, hunk or selected lines |
+| `v` | start a line-range selection in the diff |
+| `d` | discard working tree changes (asks first) |
+| `s` / `u` | stage all / unstage all |
+| `c` / `A` | write a commit message / amend HEAD |
+| `enter` | commit while editing the message |
+| `alt+enter` | newline in the commit message |
+| `r` | refresh |
+| `L` | git command log |
+| `?` | help |
+| `q`, `Ctrl+C` | quit |
+
+Untracked files are shown as all-added hunks. Discarding an untracked file
+moves it to the macOS Trash rather than deleting it outright.
+
+## Configuration
+
+`~/.config/inlinegit/config.toml` (or `$XDG_CONFIG_HOME/inlinegit/config.toml`):
+
+```toml
+watch = true
+refresh_debounce_ms = 300
+context_lines = 3
+```
+
+## Design
+
+- **All git operations go through the `git` CLI.** Behaviour stays identical to
+  VS Code (commit hooks, filters, credential helpers) and the binary has no C
+  dependencies.
+- **Status comes from `git status --porcelain=v2 -z`.** No parsing of
+  human-readable output, no quoting surprises.
+- **Diffs are requested per file**, so huge repositories never produce a
+  whole-tree diff.
+- **Partial staging builds a minimal patch** containing only the selected lines
+  and feeds it to `git apply --cached`. Unstage and discard build the reverse
+  patch, so unselected changes stay exactly where they were.
+- **Untracked files** are rendered as all-added hunks, like VS Code.
+
+## Development
+
+```sh
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo run -- .
+```
+
+Releases are built by `.github/workflows/release.yml`: pushing a `v*` tag
+produces a universal macOS binary, checksums and a filled-in Homebrew formula.
+
+## License
+
+MIT

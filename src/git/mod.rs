@@ -1,0 +1,185 @@
+//! Thin, single-entry-point wrapper around the `git` CLI.
+//!
+//! Everything inlinegit does to a repository goes through [`Repo`]. That keeps
+//! command logging, environment handling and error messages consistent, and
+//! makes it trivial to test the UI against a real repository.
+
+pub mod diff;
+pub mod ops;
+pub mod patch;
+pub mod status;
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
+
+use anyhow::{Context, Result, bail};
+
+/// A discovered git repository.
+#[derive(Debug)]
+pub struct Repo {
+    root: PathBuf,
+    git_dir: PathBuf,
+    log: Mutex<VecDeque<String>>,
+}
+
+impl Repo {
+    /// Discover the repository containing `path`.
+    pub fn discover(path: &Path) -> Result<Self> {
+        let root_output = Command::new("git")
+            .arg("-C")
+            .arg(path)
+            .args(["rev-parse", "--show-toplevel"])
+            .output()
+            .context("failed to run `git`; is git installed?")?;
+        if !root_output.status.success() {
+            let stderr = String::from_utf8_lossy(&root_output.stderr);
+            let stderr = stderr.trim();
+            let detail = if stderr.is_empty() {
+                "not a git repository".to_string()
+            } else {
+                stderr.to_string()
+            };
+            bail!("{detail}");
+        }
+        let root = PathBuf::from(trim_end(&root_output.stdout));
+
+        let git_dir_output = Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["rev-parse", "--absolute-git-dir"])
+            .output()
+            .context("failed to run `git rev-parse`")?;
+        if !git_dir_output.status.success() {
+            bail!(
+                "failed to locate .git directory: {}",
+                String::from_utf8_lossy(&git_dir_output.stderr).trim()
+            );
+        }
+        let git_dir = PathBuf::from(trim_end(&git_dir_output.stdout));
+
+        Ok(Self {
+            root,
+            git_dir,
+            log: Mutex::new(VecDeque::new()),
+        })
+    }
+
+    /// Working tree root (the directory containing `.git`).
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Absolute path of the git directory.
+    pub fn git_dir(&self) -> &Path {
+        &self.git_dir
+    }
+
+    /// Run git without a terminal attached, returning the raw output.
+    ///
+    /// `GIT_OPTIONAL_LOCKS=0` prevents read-only commands such as `status`
+    /// from rewriting the index, which would otherwise feed our own file
+    /// watcher and cause refresh loops.
+    pub fn run(&self, args: &[&str]) -> Result<Output> {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&self.root)
+            .args(args)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .stdin(Stdio::null())
+            .output()
+            .with_context(|| format!("failed to run `git {}`", args.join(" ")))?;
+        self.record(args, &output);
+        Ok(output)
+    }
+
+    /// Run git and return stdout, turning a non-zero exit into an error that
+    /// includes git's stderr (which is usually the useful part).
+    pub fn read(&self, args: &[&str]) -> Result<Vec<u8>> {
+        let output = self.run(args)?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stderr = stderr.trim();
+            if stderr.is_empty() {
+                bail!("`git {}` failed ({})", args.join(" "), output.status);
+            }
+            bail!("{stderr}");
+        }
+        Ok(output.stdout)
+    }
+
+    /// Run git with data on stdin. Used for `commit -F -` and `git apply`.
+    /// Optional locks stay enabled here because these commands mutate state.
+    pub fn run_with_stdin(&self, args: &[&str], stdin: &[u8]) -> Result<Output> {
+        use std::io::Write;
+
+        let mut child = Command::new("git")
+            .arg("-C")
+            .arg(&self.root)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("failed to run `git {}`", args.join(" ")))?;
+        if let Some(mut pipe) = child.stdin.take() {
+            if let Err(err) = pipe.write_all(stdin)
+                && err.kind() != std::io::ErrorKind::BrokenPipe
+            {
+                return Err(err)
+                    .with_context(|| format!("failed to write to `git {}`", args.join(" ")));
+            }
+        }
+        let output = child
+            .wait_with_output()
+            .with_context(|| format!("failed to wait for `git {}`", args.join(" ")))?;
+        self.record(args, &output);
+        Ok(output)
+    }
+
+    /// Most recent git invocations, newest first.
+    pub fn log_snapshot(&self) -> Vec<String> {
+        match self.log.lock() {
+            Ok(log) => log.iter().cloned().collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    fn record(&self, args: &[&str], output: &Output) {
+        let code = output
+            .status
+            .code()
+            .map(|c| c.to_string())
+            .unwrap_or_else(|| "signal".to_string());
+        let mut entry = format!("$ git {}\n  -> exit {code}", args.join(" "));
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let text = if stderr.trim().is_empty() {
+                stdout.trim()
+            } else {
+                stderr.trim()
+            };
+            if !text.is_empty() {
+                entry.push('\n');
+                entry.push_str(&indent(text, "  "));
+            }
+        }
+        if let Ok(mut log) = self.log.lock() {
+            log.push_front(entry);
+            log.truncate(200);
+        }
+    }
+}
+
+fn trim_end(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).trim_end().to_string()
+}
+
+fn indent(text: &str, prefix: &str) -> String {
+    text.lines()
+        .map(|line| format!("{prefix}{line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
