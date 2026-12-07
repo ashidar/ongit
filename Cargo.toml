@@ -6,8 +6,8 @@ rust-version = "1.85"
 description = "VS Code-like source control in your terminal"
 license = "MIT"
 readme = "README.md"
-repository = "https://github.com/zer0/inlinegit"
-homepage = "https://github.com/zer0/inlinegit"
+repository = "https://github.com/ashidar/inlinegit"
+homepage = "https://github.com/ashidar/inlinegit"
 keywords = ["git", "tui", "terminal", "scm"]
 categories = ["command-line-utilities", "development-tools"]
 

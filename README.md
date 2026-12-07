@@ -40,7 +40,7 @@ releases.
 Published through the project's Homebrew tap:
 
 ```sh
-brew install zer0/tap/inlinegit
+brew install ashidar/tap/inlinegit
 ```
 
 Every release ships a universal (Apple Silicon + Intel) tarball and a

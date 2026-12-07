@@ -4,7 +4,7 @@
 # Usage: update-tap.sh <formula.rb> <version>
 #
 # Environment:
-#   TAP_REPOSITORY  e.g. "zer0/homebrew-tap" (required unless TAP_URL is set)
+#   TAP_REPOSITORY  e.g. "ashidar/homebrew-tap" (required unless TAP_URL is set)
 #   TAP_TOKEN       GitHub token with contents:write on the tap (required)
 #   TAP_URL         overrides the clone URL, useful for local testing
 set -euo pipefail
