@@ -6,13 +6,13 @@ use ratatui::crossterm::cursor::SetCursorStyle;
 use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use ratatui::crossterm::execute;
 
-use inlinegit::app;
-use inlinegit::config::Config;
-use inlinegit::git::Repo;
+use ongit::app;
+use ongit::config::Config;
+use ongit::git::Repo;
 
 /// Terminal UI for staging, reviewing and committing git changes.
 #[derive(Debug, Parser)]
-#[command(name = "inlinegit", version, about, long_about = None)]
+#[command(name = "og", version, about, long_about = None)]
 struct Args {
     /// Path inside the repository (defaults to the current directory)
     #[arg(default_value = ".")]
@@ -32,7 +32,7 @@ fn main() -> anyhow::Result<()> {
         EnableMouseCapture,
         SetCursorStyle::SteadyBar
     ) {
-        eprintln!("inlinegit: terminal input modes unavailable: {err}");
+        eprintln!("og: terminal input modes unavailable: {err}");
     }
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

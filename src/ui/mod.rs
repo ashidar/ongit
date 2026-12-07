@@ -34,8 +34,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     if area.height < 5 || area.width < 40 {
         frame.render_widget(
-            Paragraph::new("Terminal too small for inlinegit")
-                .style(Style::default().fg(theme.text)),
+            Paragraph::new("Terminal too small for ongit").style(Style::default().fg(theme.text)),
             area,
         );
         return;

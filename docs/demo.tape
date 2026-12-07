@@ -4,7 +4,7 @@
 #   cargo build --release
 #   vhs docs/demo.tape      # run from the repository root
 #
-# The tape resets the demo index, starts inlinegit with a throw-away config
+# The tape resets the demo index, starts ongit with a throw-away config
 # (inline diff, narrow sidebar) so the GIF is deterministic, and records an
 # example sequence of keypresses.
 #
@@ -32,7 +32,7 @@ Set TypingSpeed 40ms
 Set PlaybackSpeed 1.15
 
 Hide
-Type 'cfg=$(mktemp -d); mkdir -p $cfg/inlinegit; cp docs/demo-config.toml $cfg/inlinegit/config.toml; cd demo && git reset -q && XDG_CONFIG_HOME=$cfg ../target/release/inlinegit'
+Type 'cfg=$(mktemp -d); mkdir -p $cfg/ongit; cp docs/demo-config.toml $cfg/ongit/config.toml; cd demo && git reset -q && XDG_CONFIG_HOME=$cfg ../target/release/og'
 Enter
 Sleep 2.5s
 Show

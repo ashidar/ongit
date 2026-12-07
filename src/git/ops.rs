@@ -218,7 +218,7 @@ fn move_to_trash(path: &Path) -> Result<()> {
 
 #[cfg(target_os = "macos")]
 fn trash_dir() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("INLINEGIT_TRASH_DIR") {
+    if let Some(dir) = std::env::var_os("ONGIT_TRASH_DIR") {
         return Ok(PathBuf::from(dir));
     }
     let home = std::env::var_os("HOME").context("HOME is not set")?;
@@ -229,7 +229,7 @@ fn trash_dir() -> Result<PathBuf> {
 /// `$XDG_DATA_HOME/Trash/files` with metadata next to them.
 #[cfg(not(target_os = "macos"))]
 fn trash_dir() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("INLINEGIT_TRASH_DIR") {
+    if let Some(dir) = std::env::var_os("ONGIT_TRASH_DIR") {
         return Ok(PathBuf::from(dir));
     }
     let data = match std::env::var_os("XDG_DATA_HOME") {

@@ -1,13 +1,13 @@
 [package]
-name = "inlinegit"
-version = "0.2.0"
+name = "ongit"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Terminal UI for the git source control workflow: review, stage, commit, fetch, pull and push"
 license = "MIT"
 readme = "README.md"
-repository = "https://github.com/ashidar/inlinegit"
-homepage = "https://github.com/ashidar/inlinegit"
+repository = "https://github.com/ashidar/ongit"
+homepage = "https://github.com/ashidar/ongit"
 keywords = ["git", "tui", "terminal", "scm"]
 categories = ["command-line-utilities", "development-tools"]
 # The recorded demo and the scratch repository are not useful to people who
@@ -15,7 +15,7 @@ categories = ["command-line-utilities", "development-tools"]
 exclude = ["docs/", "demo/"]
 
 [[bin]]
-name = "inlinegit"
+name = "og"
 path = "src/main.rs"
 
 [dependencies]

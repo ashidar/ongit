@@ -1,15 +1,16 @@
 [English](README.md) | 日本語
 
-# inlinegit
+# ongit
 
 VS Code の Source Control ビューを、ターミナルで。
 
-![inlinegit のデモ](docs/demo.gif)
+![ongit のデモ](docs/demo.gif)
 
-inlinegit は日常の git 作業のための TUI です。ステージ済み／未ステージの変更を確認し、
+ongit は日常の git 作業のための TUI です。ステージ済み／未ステージの変更を確認し、
 差分を読み、ファイル・ハンク・行単位でステージし、キーボードから離れずにコミットできます。
+コマンド名は `og` です。
 
-Status: `0.2`（macOS と Linux）。Source Control ビューは最近のエディタと同じく
+Status: `0.3`（macOS と Linux）。Source Control ビューは最近のエディタと同じく
 **Repositories**、**Changes**、**Graph** のセクションに分かれています。ステータスと差分の
 表示、インライン／サイドバイサイドの差分表示、ファイル／ハンク／行単位のステージ、
 アンステージ、破棄、フック付きのコミット、コミット履歴の閲覧、fetch / pull / push は
@@ -19,7 +20,7 @@ Status: `0.2`（macOS と Linux）。Source Control ビューは最近のエデ�
 ## なぜ lazygit ではないのか
 
 - **git クライアントではなく Source Control ビューです。** lazygit はブランチ、
-  スタッシュ、rebase のためのパネル群を持つクライアントです。inlinegit が扱うのは
+  スタッシュ、rebase のためのパネル群を持つクライアントです。ongit が扱うのは
   エディタの Source Control ビュー相当の範囲——変更、差分、ステージ、コミット——で、
   それ以外が必要なときは lazygit を使ってください。
 - **差分が主役です。** 変更はファイル単位で、インライン／サイドバイサイド、そして
@@ -33,31 +34,31 @@ Status: `0.2`（macOS と Linux）。Source Control ビューは最近のエデ�
 macOS は Homebrew tap で配布しています:
 
 ```sh
-brew install ashidar/tap/inlinegit
+brew install ashidar/tap/ongit
 ```
 
 Rust toolchain があればどのプラットフォームでも:
 
 ```sh
-cargo install inlinegit
+cargo install ongit
 ```
 
-- Releases: <https://github.com/ashidar/inlinegit/releases>
+- Releases: <https://github.com/ashidar/ongit/releases>
 - Tap: <https://github.com/ashidar/homebrew-tap>
-- crates.io: <https://crates.io/crates/inlinegit>
+- crates.io: <https://crates.io/crates/ongit>
 
 各リリースには universal（Apple Silicon + Intel）の tarball と、すぐ使える formula が
 含まれます。tap を使わない場合は、リリースから
-`inlinegit-<version>-universal-apple-darwin.tar.gz` と `inlinegit.rb` をダウンロードして:
+`ongit-<version>-universal-apple-darwin.tar.gz` と `ongit.rb` をダウンロードして:
 
 ```sh
-brew install --formula ./inlinegit.rb
+brew install --formula ./ongit.rb
 ```
 
-更新は `brew upgrade inlinegit` で行えます。
+更新は `brew upgrade ongit` で行えます。
 
 Linux ではリリースから静的な
-`inlinegit-<version>-x86_64-unknown-linux-musl.tar.gz` をダウンロードして展開し、
+`ongit-<version>-x86_64-unknown-linux-musl.tar.gz` をダウンロードして展開し、
 バイナリを `PATH` の通った場所に置いてください。
 
 チェックアウトからインストールする場合:
@@ -69,8 +70,8 @@ cargo install --path .
 ## 使い方
 
 ```sh
-inlinegit            # カレントディレクトリを含むリポジトリを開く
-inlinegit ~/src/app  # パスを指定することもできます
+og            # カレントディレクトリを含むリポジトリを開く
+og ~/src/app  # パスを指定することもできます
 ```
 
 | キー | 動作 |
@@ -121,7 +122,7 @@ inlinegit ~/src/app  # パスを指定することもできます
 ステージ／アンステージされます（インライン／サイドバイサイドの両方）。メッセージ
 ボックスをクリックすると入力でき、コミットエリアは入力に応じて1行から10行まで伸びる
 枠付きのメッセージフィールドを使います（`Alt+Enter` で改行）。その下にコンパクトな
-`✓` / `▾` の分割ボタンがあります。編集中はフィールドの枠が青くなります。inlinegit は
+`✓` / `▾` の分割ボタンがあります。編集中はフィールドの枠が青くなります。ongit は
 編集中にターミナルの実際のカーソルをフィールド内に置くので、IME の変換（日本語入力など）
 も入力ボックス内に表示されます。スクロールホイールはリストと差分を移動します。
 （ターミナルのテキスト選択は通常どおり修飾キー、macOS なら Option などで使えます。）
@@ -131,7 +132,7 @@ inlinegit ~/src/app  # パスを指定することもできます
 
 ## 設定
 
-`$XDG_CONFIG_HOME/inlinegit/config.toml`（または `~/.config/inlinegit/config.toml`）:
+`$XDG_CONFIG_HOME/ongit/config.toml`（または `~/.config/ongit/config.toml`）:
 
 ```toml
 watch = true
@@ -147,14 +148,14 @@ show_graph = true
 
 サイドバー幅、セクションメニュー、`t` による差分レイアウトの変更は同じファイルに
 書き戻されるため、レイアウトは次回起動時に復元されます。ファイルはアトミックに
-書き換えられます。inlinegit 自身の UI 変更はファイルを置き換えるので、手書きの
+書き換えられます。ongit 自身の UI 変更はファイルを置き換えるので、手書きの
 コメントは保持されません。
 
 `diff_mode = "auto"` は差分ペインが70桁以上ならサイドバイサイド、それ未満ならインラインを
 使います。`t` を押すと実行中に切り替えられます。
 
 設定は XDG の慣習（`$XDG_CONFIG_HOME`）に従います。これは macOS でも Linux でも
-CLI ツールで一般的な方式です。inlinegit は Homebrew のプレフィックス内には決して
+CLI ツールで一般的な方式です。ongit は Homebrew のプレフィックス内には決して
 書き込みません。
 
 ## 設計
@@ -195,17 +196,17 @@ cargo run -- .
 
 ### バージョニングとリリース
 
-inlinegit はセマンティックバージョニングを使います。Homebrew のバージョンは Git タグから、
+ongit はセマンティックバージョニングを使います。Homebrew のバージョンは Git タグから、
 バイナリは `Cargo.toml` のバージョンを報告するので、両方を一緒に更新してください:
 
-1. `Cargo.toml` で `version = "0.2.0"` を設定する。
+1. `Cargo.toml` で `version = "0.3.0"` を設定する。
 2. `cargo check` を実行して、`Cargo.lock` に新しいバージョンを反映させる。
 3. コミットしてタグを付ける:
 
 ```sh
 git add Cargo.toml Cargo.lock
-git commit -m "release: v0.2.0"
-git tag v0.2.0
+git commit -m "release: v0.3.0"
+git tag v0.3.0
 git push origin main --tags
 ```
 
@@ -214,9 +215,9 @@ git push origin main --tags
 - `aarch64-apple-darwin` と `x86_64-apple-darwin` をビルドし、`lipo` で universal
   な macOS バイナリにまとめる
 - `x86_64-unknown-linux-musl` 向けの静的な Linux バイナリをビルドする
-- 両方の tarball、チェックサム、記入済みの `inlinegit.rb` を含む GitHub リリースを
+- 両方の tarball、チェックサム、記入済みの `ongit.rb` を含む GitHub リリースを
   公開する
-- Homebrew tap の `Formula/inlinegit.rb` を更新する
+- Homebrew tap の `Formula/ongit.rb` を更新する
 
 macOS 向けリリースビルドは `macos-15-intel`（標準の Intel ランナー）で実行されます
 （macOS 13 は廃止され、このプロジェクトでは arm64 の標準ランナーが使えないため）。
@@ -234,7 +235,7 @@ tap は `<owner>/homebrew-tap` です。formula の自動更新を有効にす�
 `TAP_TOKEN` がない場合でもリリースは成功し、tap の更新はログメッセージとともに
 スキップされます。別の tap 名を使うには、ワークフローの `TAP_REPOSITORY` を設定して
 ください。formula の homepage とダウンロード URL は実際のリポジトリから生成されます
-（`packaging/inlinegit.rb.in` の `@REPOSITORY@`）。
+（`packaging/ongit.rb.in` の `@REPOSITORY@`）。
 
 ### ロードマップと制限
 
@@ -244,7 +245,7 @@ tap は `<owner>/homebrew-tap` です。formula の自動更新を有効にす�
 - 展開した差分のギャップは、展開後に再び折りたたむことはできません。
 - 公開する Linux バイナリは x86_64（musl）向けです。その他のアーキテクチャはソースから
   ビルドできます。
-- tap なしの `brew install inlinegit` には homebrew-core への採用が必要です。現在の tap
+- tap なしの `brew install ongit` には homebrew-core への採用が必要です。現在の tap
   formula はビルド済みの universal バイナリをインストールしますが、core formula は
   ソースからビルドする必要があります。
 
@@ -254,5 +255,5 @@ MIT
 
 ## 商標
 
-Visual Studio Code は Microsoft Corporation の商標です。inlinegit は独立したプロジェクトで
+Visual Studio Code は Microsoft Corporation の商標です。ongit は独立したプロジェクトで
 あり、Microsoft と提携しておらず、承認も受けていません。

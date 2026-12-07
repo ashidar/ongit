@@ -5,8 +5,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-/// User configuration, read from `$XDG_CONFIG_HOME/inlinegit/config.toml`
-/// (falling back to `~/.config/inlinegit/config.toml`).
+/// User configuration, read from `$XDG_CONFIG_HOME/ongit/config.toml`
+/// (falling back to `~/.config/ongit/config.toml`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -80,7 +80,7 @@ impl Config {
         let temporary = path.with_file_name("config.toml.tmp");
         fs::write(
             &temporary,
-            format!("# inlinegit configuration (rewritten when UI settings change)\n{body}"),
+            format!("# ongit configuration (rewritten when UI settings change)\n{body}"),
         )
         .with_context(|| format!("failed to write {}", temporary.display()))?;
         fs::rename(&temporary, &path)
@@ -98,7 +98,7 @@ impl Config {
         match toml::from_str(&text) {
             Ok(config) => config,
             Err(err) => {
-                eprintln!("inlinegit: ignoring {}: {err}", path.display());
+                eprintln!("og: ignoring {}: {err}", path.display());
                 Self::default()
             }
         }
@@ -111,13 +111,13 @@ impl Config {
 
 fn config_path() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME") {
-        return Some(PathBuf::from(dir).join("inlinegit").join("config.toml"));
+        return Some(PathBuf::from(dir).join("ongit").join("config.toml"));
     }
     let home = std::env::var_os("HOME")?;
     Some(
         PathBuf::from(home)
             .join(".config")
-            .join("inlinegit")
+            .join("ongit")
             .join("config.toml"),
     )
 }

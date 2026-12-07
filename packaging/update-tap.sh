@@ -33,17 +33,17 @@ trap 'rm -rf "$temporary"' EXIT
 
 git clone --depth 1 "$url" "$temporary/tap"
 mkdir -p "$temporary/tap/Formula"
-cp "$formula" "$temporary/tap/Formula/inlinegit.rb"
+cp "$formula" "$temporary/tap/Formula/ongit.rb"
 
 cd "$temporary/tap"
-git config user.name "inlinegit release bot"
+git config user.name "ongit release bot"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-git add Formula/inlinegit.rb
+git add Formula/ongit.rb
 
 if git diff --cached --quiet; then
   echo "tap formula is already up to date"
   exit 0
 fi
 
-git commit -m "inlinegit ${version}"
+git commit -m "ongit ${version}"
 git push

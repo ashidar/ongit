@@ -10,7 +10,7 @@ use crate::app::{App, Overlay};
 use crate::ui::theme::Theme;
 
 const HELP: &str = "\
-inlinegit — keys
+og — keys
 
   j / k, Up / Down   move selection / diff cursor
   g / G              jump to first / last

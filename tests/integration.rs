@@ -5,12 +5,12 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
-use inlinegit::git::Repo;
-use inlinegit::git::diff::{self, LineKind, Side};
-use inlinegit::git::graph::{CommitDetail, Graph};
-use inlinegit::git::ops;
-use inlinegit::git::patch::{self, Direction, HunkSelection};
-use inlinegit::git::status::{Kind, Status};
+use ongit::git::Repo;
+use ongit::git::diff::{self, LineKind, Side};
+use ongit::git::graph::{CommitDetail, Graph};
+use ongit::git::ops;
+use ongit::git::patch::{self, Direction, HunkSelection};
+use ongit::git::status::{Kind, Status};
 
 struct Fixture {
     _dir: TempDir,
@@ -23,7 +23,7 @@ impl Fixture {
         let root = dir.path().to_path_buf();
         let fixture = Self { _dir: dir, root };
         fixture.git(&["init", "-q", "-b", "main"]);
-        fixture.git(&["config", "user.name", "inlinegit tests"]);
+        fixture.git(&["config", "user.name", "ongit tests"]);
         fixture.git(&["config", "user.email", "tests@example.com"]);
         fixture
     }
@@ -125,7 +125,7 @@ fn working_tree_diff_has_expected_hunk() {
     let fixture = Fixture::new();
     fixture.write("greeting.txt", "hello\nworld\n");
     fixture.commit("initial");
-    fixture.write("greeting.txt", "hello\ninlinegit\n");
+    fixture.write("greeting.txt", "hello\nongit\n");
 
     let repo = fixture.repo();
     let status = Status::load(&repo).expect("status");
@@ -151,7 +151,7 @@ fn working_tree_diff_has_expected_hunk() {
         .filter(|line| line.kind == LineKind::Add)
         .map(|line| line.text.as_str())
         .collect();
-    assert_eq!(added, vec!["inlinegit"]);
+    assert_eq!(added, vec!["ongit"]);
     let removed: Vec<_> = hunk
         .lines
         .iter()

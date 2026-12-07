@@ -1,16 +1,16 @@
 English | [日本語](README.ja.md)
 
-# inlinegit
+# ongit
 
 VS Code's Source Control view, in your terminal.
 
-![inlinegit demo](docs/demo.gif)
+![ongit demo](docs/demo.gif)
 
-inlinegit is a TUI for everyday git work: see staged and unstaged changes, read
+ongit is a TUI for everyday git work: see staged and unstaged changes, read
 diffs, stage files, hunks or individual lines, and commit — without leaving the
-keyboard.
+keyboard. The command is `og`.
 
-Status: `0.2` (macOS and Linux). The Source Control view is split into
+Status: `0.3` (macOS and Linux). The Source Control view is split into
 **Repositories**, **Changes** and **Graph** sections like modern editors.
 Reading status and diffs, inline and side-by-side diff views, file/hunk/line
 staging, unstaging, discarding, committing with hooks, browsing commit history,
@@ -21,13 +21,13 @@ implemented yet.
 ## Why not lazygit?
 
 - **It is a Source Control view, not a git client.** lazygit is built around
-  panels for branches, stashes and rebases; inlinegit covers the editor
+  panels for branches, stashes and rebases; ongit covers the editor
   workflow — changes, diffs, staging, commits. Reach for lazygit when you need
   the rest.
 - **Diffs are the main surface.** Changes are read per file, inline or
   side-by-side, with an overview ruler, so you can see the change before you
   stage it.
-- **Stage by line, not by file.** Select lines with `v` and inlinegit builds a
+- **Stage by line, not by file.** Select lines with `v` and ongit builds a
   minimal patch, while commit hooks, filters and credential helpers still run
   through the `git` CLI.
 
@@ -36,32 +36,32 @@ implemented yet.
 macOS, through the project's Homebrew tap:
 
 ```sh
-brew install ashidar/tap/inlinegit
+brew install ashidar/tap/ongit
 ```
 
 Any platform with a Rust toolchain:
 
 ```sh
-cargo install inlinegit
+cargo install ongit
 ```
 
-- Releases: <https://github.com/ashidar/inlinegit/releases>
+- Releases: <https://github.com/ashidar/ongit/releases>
 - Tap: <https://github.com/ashidar/homebrew-tap>
-- crates.io: <https://crates.io/crates/inlinegit>
+- crates.io: <https://crates.io/crates/ongit>
 
 Every release ships a universal (Apple Silicon + Intel) tarball and a
 ready-to-use formula. Without the tap you can download
-`inlinegit-<version>-universal-apple-darwin.tar.gz` and `inlinegit.rb` from the
+`ongit-<version>-universal-apple-darwin.tar.gz` and `ongit.rb` from the
 release, then:
 
 ```sh
-brew install --formula ./inlinegit.rb
+brew install --formula ./ongit.rb
 ```
 
-Update with `brew upgrade inlinegit`.
+Update with `brew upgrade ongit`.
 
 On Linux, download the static
-`inlinegit-<version>-x86_64-unknown-linux-musl.tar.gz` from the release,
+`ongit-<version>-x86_64-unknown-linux-musl.tar.gz` from the release,
 extract it, and place the binary somewhere on your `PATH`.
 
 From a checkout:
@@ -73,8 +73,8 @@ cargo install --path .
 ## Usage
 
 ```sh
-inlinegit            # open the repository containing the current directory
-inlinegit ~/src/app  # or a specific path
+og            # open the repository containing the current directory
+og ~/src/app  # or a specific path
 ```
 
 | Key | Action |
@@ -128,7 +128,7 @@ line (in both inline and side-by-side views). Clicking the message box lets
 you type, and the commit area uses a framed message field that grows from one
 to ten lines as you type (`Alt+Enter` inserts a newline), with a compact
 `✓` / `▾` split button underneath. The field border turns blue while editing.
-inlinegit places the terminal's real cursor in the field while editing, so IME
+ongit places the terminal's real cursor in the field while editing, so IME
 composition (including Japanese input) appears inside the input box. The scroll wheel moves through the list
 and the diff. (Terminal text
 selection usually still works with the terminal's modifier key, e.g. Option on
@@ -139,7 +139,7 @@ moves it to the macOS Trash rather than deleting it outright.
 
 ## Configuration
 
-`$XDG_CONFIG_HOME/inlinegit/config.toml` (or `~/.config/inlinegit/config.toml`):
+`$XDG_CONFIG_HOME/ongit/config.toml` (or `~/.config/ongit/config.toml`):
 
 ```toml
 watch = true
@@ -155,14 +155,14 @@ show_graph = true
 
 Changing the sidebar width, the section menu or the `t` diff layout writes
 these values back to the same file, so the layout is restored on the next
-start. The file is rewritten atomically; inlinegit's own UI changes replace
+start. The file is rewritten atomically; ongit's own UI changes replace
 the file (hand-written comments are not preserved).
 
 `diff_mode = "auto"` uses side-by-side when the diff pane is at least 70
 columns wide and inline otherwise. Pressing `t` switches at runtime.
 
 The configuration follows the XDG convention (`$XDG_CONFIG_HOME`), which is
-common for CLI tools on macOS as well as Linux. inlinegit never writes inside
+common for CLI tools on macOS as well as Linux. ongit never writes inside
 the Homebrew prefix.
 
 ## Design
@@ -206,17 +206,17 @@ across every file.
 
 ### Versioning and releases
 
-inlinegit uses semantic versioning. The Homebrew version comes from the Git
+ongit uses semantic versioning. The Homebrew version comes from the Git
 tag, while the binary reports `Cargo.toml`'s version, so bump both together:
 
-1. Set `version = "0.2.0"` in `Cargo.toml`.
+1. Set `version = "0.3.0"` in `Cargo.toml`.
 2. Run `cargo check` so `Cargo.lock` picks up the new version.
 3. Commit and tag:
 
 ```sh
 git add Cargo.toml Cargo.lock
-git commit -m "release: v0.2.0"
-git tag v0.2.0
+git commit -m "release: v0.3.0"
+git tag v0.3.0
 git push origin main --tags
 ```
 
@@ -226,8 +226,8 @@ GitHub Actions (`.github/workflows/release.yml`) then:
   a universal macOS binary
 - builds a static `x86_64-unknown-linux-musl` Linux binary
 - publishes a GitHub release with both tarballs, checksums and a filled-in
-  `inlinegit.rb`
-- updates `Formula/inlinegit.rb` in the Homebrew tap
+  `ongit.rb`
+- updates `Formula/ongit.rb` in the Homebrew tap
 
 macOS release builds run on `macos-15-intel`, the standard Intel runner (macOS
 13 is retired and the arm64 standard runners are not available to this
@@ -245,7 +245,7 @@ The tap is `<owner>/homebrew-tap`. To enable the automatic formula update:
 If `TAP_TOKEN` is absent the release still succeeds and the tap update is
 skipped with a log message. Set `TAP_REPOSITORY` in the workflow to use a
 different tap name. The formula's homepage and download URL are generated from
-the actual repository (`@REPOSITORY@` in `packaging/inlinegit.rb.in`).
+the actual repository (`@REPOSITORY@` in `packaging/ongit.rb.in`).
 
 ### Roadmap and limitations
 
@@ -255,7 +255,7 @@ the actual repository (`@REPOSITORY@` in `packaging/inlinegit.rb.in`).
 - Expanded diff gaps cannot be collapsed again after expanding.
 - Published Linux binaries target x86_64 (musl). Other architectures can build
   from source.
-- `brew install inlinegit` without a tap requires homebrew-core adoption; the
+- `brew install ongit` without a tap requires homebrew-core adoption; the
   current tap formula installs a prebuilt universal binary, while a core
   formula would need to build from source.
 
@@ -265,5 +265,5 @@ MIT
 
 ## Trademarks
 
-Visual Studio Code is a trademark of Microsoft Corporation. inlinegit is an
+Visual Studio Code is a trademark of Microsoft Corporation. ongit is an
 independent project and is not affiliated with or endorsed by Microsoft.
