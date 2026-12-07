@@ -33,14 +33,21 @@ implemented yet.
 
 ## Install
 
-Published through the project's Homebrew tap:
+macOS, through the project's Homebrew tap:
 
 ```sh
 brew install ashidar/tap/inlinegit
 ```
 
+Any platform with a Rust toolchain:
+
+```sh
+cargo install inlinegit
+```
+
 - Releases: <https://github.com/ashidar/inlinegit/releases>
 - Tap: <https://github.com/ashidar/homebrew-tap>
+- crates.io: <https://crates.io/crates/inlinegit>
 
 Every release ships a universal (Apple Silicon + Intel) tarball and a
 ready-to-use formula. Without the tap you can download

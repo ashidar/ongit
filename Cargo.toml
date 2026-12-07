@@ -3,13 +3,16 @@ name = "inlinegit"
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
-description = "Terminal UI for staging, reviewing and committing git changes"
+description = "Terminal UI for the git source control workflow: review, stage, commit, fetch, pull and push"
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/ashidar/inlinegit"
 homepage = "https://github.com/ashidar/inlinegit"
 keywords = ["git", "tui", "terminal", "scm"]
 categories = ["command-line-utilities", "development-tools"]
+# The recorded demo and the scratch repository are not useful to people who
+# install from crates.io, and they are most of the package's size.
+exclude = ["docs/", "demo/"]
 
 [[bin]]
 name = "inlinegit"

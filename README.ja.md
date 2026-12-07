@@ -30,14 +30,21 @@ Status: `0.2`（macOS と Linux）。Source Control ビューは最近のエデ�
 
 ## インストール
 
-プロジェクトの Homebrew tap で配布しています:
+macOS は Homebrew tap で配布しています:
 
 ```sh
 brew install ashidar/tap/inlinegit
 ```
 
+Rust toolchain があればどのプラットフォームでも:
+
+```sh
+cargo install inlinegit
+```
+
 - Releases: <https://github.com/ashidar/inlinegit/releases>
 - Tap: <https://github.com/ashidar/homebrew-tap>
+- crates.io: <https://crates.io/crates/inlinegit>
 
 各リリースには universal（Apple Silicon + Intel）の tarball と、すぐ使える formula が
 含まれます。tap を使わない場合は、リリースから
