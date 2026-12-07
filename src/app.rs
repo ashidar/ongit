@@ -114,6 +114,7 @@ pub struct HitAreas {
     pub hunks: Vec<(Rect, usize)>,
     pub hunk_actions: Vec<(Rect, usize)>,
     pub diff_lines: Vec<(Rect, usize)>,
+    pub line_actions: Vec<(Rect, usize)>,
 }
 
 #[derive(Debug)]
@@ -153,6 +154,7 @@ pub struct App {
     pub should_quit: bool,
     pub hits: HitAreas,
     pub hover_item: Option<usize>,
+    pub hover_line_action: Option<usize>,
     pub side_by_side: bool,
     fs: Option<FsWatcher>,
     fs_pending: bool,
@@ -190,6 +192,7 @@ impl App {
             should_quit: false,
             hits: HitAreas::default(),
             hover_item: None,
+            hover_line_action: None,
             side_by_side: false,
             fs: None,
             fs_pending: false,
@@ -311,6 +314,7 @@ impl App {
 
     pub fn on_key(&mut self, key: KeyEvent) -> Result<()> {
         self.hover_item = None;
+        self.hover_line_action = None;
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.should_quit = true;
             return Ok(());
@@ -898,6 +902,73 @@ impl App {
             .iter()
             .find(|(rect, _)| rect.contains(position))
             .map(|(_, index)| *index);
+        self.hover_line_action = self
+            .hits
+            .line_actions
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
+    }
+
+    /// Apply the stage/unstage action for a single changed line.
+    fn apply_line_action(&mut self, diff_row: usize) {
+        let Some((group, change)) = self.current().cloned() else {
+            return;
+        };
+        if matches!(
+            change.kind,
+            status::Kind::Unmerged | status::Kind::Untracked
+        ) {
+            return;
+        }
+        let Some(DiffRow::Line { hunk, line }) = self.diff_rows.get(diff_row).copied() else {
+            return;
+        };
+
+        let direction = if group == Group::Staged {
+            Direction::Unstage
+        } else {
+            Direction::Stage
+        };
+
+        let (patch, line_number) = {
+            let Some(diff) = self.diff.as_ref() else {
+                return;
+            };
+            let selection = vec![HunkSelection {
+                hunk,
+                lines: Some(vec![line]),
+            }];
+            let Some(patch) = patch::build(diff, &selection, direction) else {
+                self.set_info("Nothing to apply".to_string());
+                return;
+            };
+            let line_number = diff.hunks[hunk].lines[line]
+                .new_no
+                .or(diff.hunks[hunk].lines[line].old_no)
+                .unwrap_or(0);
+            (patch, line_number)
+        };
+
+        self.diff_cursor = diff_row;
+        self.focus = Focus::Diff;
+        self.editing = false;
+
+        match ops::apply_patch(&self.repo, &patch, direction.cached()) {
+            Ok(()) => {
+                self.refresh();
+                let verb = match direction {
+                    Direction::Stage => "Staged",
+                    Direction::Unstage => "Unstaged",
+                    Direction::Discard => "Discarded",
+                };
+                self.set_info(format!("{verb} line {line_number} in {}", change.path));
+            }
+            Err(err) => self.set_error(format!(
+                "line action failed: {} — press r to refresh",
+                first_line(&err.to_string())
+            )),
+        }
     }
 
     fn on_click(&mut self, column: u16, row: u16) {
@@ -915,6 +986,17 @@ impl App {
         }
         if self.hits.commit_input.contains(position) {
             self.editing = true;
+            return;
+        }
+
+        let action_hit = self
+            .hits
+            .line_actions
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
+        if let Some(index) = action_hit {
+            self.apply_line_action(index);
             return;
         }
 
@@ -988,6 +1070,7 @@ impl App {
 
     fn on_scroll(&mut self, column: u16, row: u16, delta: isize) {
         self.hover_item = None;
+        self.hover_line_action = None;
         let position = Position::new(column, row);
         if self.hits.diff.contains(position) {
             self.focus = Focus::Diff;

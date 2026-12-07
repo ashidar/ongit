@@ -6,7 +6,9 @@ use ratatui::text::{Line, Span};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::git::diff::{DiffLine, FileDiff, LineKind};
-use crate::ui::diff::{RenderedRow, expand_tabs, hunk_line, number_width};
+use crate::ui::diff::{
+    RenderedRow, action_span, expand_tabs, gutter_glyph, hunk_line, number_width,
+};
 use crate::ui::pad_spans;
 use crate::ui::theme::Theme;
 
@@ -25,6 +27,9 @@ pub(crate) fn build(
     hunk_rows: &[usize],
     line_rows: &[Vec<usize>],
     mode_row: Option<usize>,
+    staged: bool,
+    can_stage_line: bool,
+    hover: Option<usize>,
 ) -> Vec<RenderedRow> {
     let mut rows = Vec::new();
     let number_width = number_width(diff);
@@ -42,6 +47,7 @@ pub(crate) fn build(
             hunk: None,
             diff: vec![row],
             hits: vec![(0, width, row)],
+            actions: Vec::new(),
         });
     }
 
@@ -51,6 +57,7 @@ pub(crate) fn build(
             hunk: Some(hunk_index),
             diff: vec![hunk_rows[hunk_index]],
             hits: Vec::new(),
+            actions: Vec::new(),
         });
 
         let lines = &hunk.lines;
@@ -68,6 +75,9 @@ pub(crate) fn build(
                         number_width,
                         theme,
                         line_rows,
+                        staged,
+                        can_stage_line,
+                        hover,
                     ));
                     index += 1;
                 }
@@ -100,6 +110,9 @@ pub(crate) fn build(
                             number_width,
                             theme,
                             line_rows,
+                            staged,
+                            can_stage_line,
+                            hover,
                         ));
                     }
                     for note in notes {
@@ -125,9 +138,15 @@ fn pair(
     number_width: usize,
     theme: &Theme,
     line_rows: &[Vec<usize>],
+    staged: bool,
+    can_stage_line: bool,
+    hover: Option<usize>,
 ) -> RenderedRow {
     let left_row = left.map(|index| line_rows[hunk][index]);
     let right_row = right.map(|index| line_rows[hunk][index]);
+    let left_glyph = left.and_then(|index| gutter_glyph(lines[index].kind, staged, can_stage_line));
+    let right_glyph =
+        right.and_then(|index| gutter_glyph(lines[index].kind, staged, can_stage_line));
 
     let mut spans = cell(
         left.map(|index| &lines[index]),
@@ -135,6 +154,8 @@ fn pair(
         left_width,
         number_width,
         theme,
+        left_glyph,
+        left_row.is_some() && left_row == hover,
     );
     spans.push(Span::styled(
         "│",
@@ -146,6 +167,8 @@ fn pair(
         right_width,
         number_width,
         theme,
+        right_glyph,
+        right_row.is_some() && right_row == hover,
     ));
 
     let mut diff = Vec::new();
@@ -170,20 +193,36 @@ fn pair(
         hits.push((left_width + 1, right_width, row));
     }
 
+    let mut actions = Vec::new();
+    if left_glyph.is_some()
+        && let Some(row) = left_row
+    {
+        actions.push((0, 2, row));
+    }
+    if right_glyph.is_some()
+        && let Some(row) = right_row
+    {
+        actions.push((left_width + 1, 2, row));
+    }
+
     RenderedRow {
         line: Line::from(spans),
         hunk: None,
         diff,
         hits,
+        actions,
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn cell(
     line: Option<&DiffLine>,
     side: Side,
     width: usize,
     number_width: usize,
     theme: &Theme,
+    glyph: Option<char>,
+    hovered: bool,
 ) -> Vec<Span<'static>> {
     let kind = line.map(|line| line.kind);
     let (background, foreground) = match (kind, side) {
@@ -203,23 +242,24 @@ fn cell(
     };
 
     let number_text = number.map(|number| number.to_string()).unwrap_or_default();
-    let prefix_width = number_width + 3;
+    let prefix_width = number_width + 5;
     let text_width = width.saturating_sub(prefix_width);
     let text = line.map(|line| expand_tabs(&line.text)).unwrap_or_default();
     let text = truncate(&text, text_width);
     let used = prefix_width + UnicodeWidthStr::width(text.as_str());
 
-    let mut spans = vec![
-        Span::styled(
-            format!("{number_text:>number_width$} "),
-            Style::default().fg(theme.dim).bg(background),
-        ),
+    let mut spans = vec![action_span(glyph, hovered, theme, background)];
+    spans.push(Span::styled(
+        format!("{number_text:>number_width$} "),
+        Style::default().fg(theme.dim).bg(background),
+    ));
+    spans.extend([
         Span::styled(
             format!("{sign} "),
             Style::default().fg(foreground).bg(background),
         ),
         Span::styled(text, Style::default().fg(foreground).bg(background)),
-    ];
+    ]);
     if used < width {
         spans.push(Span::styled(
             " ".repeat(width - used),
@@ -240,6 +280,7 @@ fn note_row(text: &str, width: usize, diff_row: usize, theme: &Theme) -> Rendere
         hunk: None,
         diff: vec![diff_row],
         hits: vec![(0, width, diff_row)],
+        actions: Vec::new(),
     }
 }
 
@@ -315,6 +356,9 @@ mod tests {
             &[0],
             &[vec![0, 1, 2, 3, 4]],
             None,
+            false,
+            true,
+            None,
         );
 
         // header + context + 2 paired rows + context
@@ -326,6 +370,8 @@ mod tests {
         assert!(second.contains("old2"));
         assert!(!second.contains("new1"));
         assert_eq!(rows[2].diff, vec![1, 3]);
+        assert_eq!(rows[2].actions.len(), 2);
+        assert!(rows[1].actions.is_empty());
     }
 
     #[test]
@@ -355,10 +401,15 @@ mod tests {
             &[0],
             &[vec![0, 1, 2]],
             None,
+            false,
+            true,
+            None,
         );
         assert_eq!(rows.len(), 3);
         assert!(row_text(&rows[1]).contains("gone"));
         assert!(row_text(&rows[1]).contains("a"));
         assert!(row_text(&rows[2]).contains("b"));
+        assert_eq!(rows[1].actions.len(), 2);
+        assert_eq!(rows[2].actions.len(), 1);
     }
 }

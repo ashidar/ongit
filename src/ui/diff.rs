@@ -24,6 +24,8 @@ pub(crate) struct RenderedRow {
     pub diff: Vec<usize>,
     /// Clickable areas as (x offset, width, logical row index).
     pub hits: Vec<(usize, usize, usize)>,
+    /// Gutter stage buttons as (x offset, width, logical row index).
+    pub actions: Vec<(usize, usize, usize)>,
 }
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
@@ -48,6 +50,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     app.hits.hunks.clear();
     app.hits.hunk_actions.clear();
     app.hits.diff_lines.clear();
+    app.hits.line_actions.clear();
 
     draw_toolbar(frame, rows[0], app, &theme, side_by_side);
     frame.render_widget(
@@ -109,14 +112,46 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         "Stage Hunk"
     };
 
+    let (staged, can_stage_line) = app
+        .current()
+        .map(|(group, change)| {
+            (
+                group.staged(),
+                !matches!(
+                    change.kind,
+                    crate::git::status::Kind::Unmerged | crate::git::status::Kind::Untracked
+                ),
+            )
+        })
+        .unwrap_or((false, false));
+
     let (hunk_rows, line_rows, mode_row) = index_rows(app, diff);
+    let hover_action = app.hover_line_action;
     let mut rendered = if side_by_side {
         side_by_side::build(
-            diff, width, action, &theme, &hunk_rows, &line_rows, mode_row,
+            diff,
+            width,
+            action,
+            &theme,
+            &hunk_rows,
+            &line_rows,
+            mode_row,
+            staged,
+            can_stage_line,
+            hover_action,
         )
     } else {
         inline_rows(
-            app, diff, width, action, &theme, &hunk_rows, &line_rows, mode_row,
+            app,
+            diff,
+            width,
+            action,
+            &theme,
+            &hunk_rows,
+            &line_rows,
+            mode_row,
+            staged,
+            can_stage_line,
         )
     };
 
@@ -198,6 +233,17 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
                 *diff_row,
             ));
         }
+        for (x, hit_width, diff_row) in &row.actions {
+            app.hits.line_actions.push((
+                Rect {
+                    x: content.x + *x as u16,
+                    y,
+                    width: *hit_width as u16,
+                    height: 1,
+                },
+                *diff_row,
+            ));
+        }
     }
 
     let lines: Vec<Line> = rendered.into_iter().map(|row| row.line).collect();
@@ -217,6 +263,8 @@ fn inline_rows(
     hunk_rows: &[usize],
     line_rows: &[Vec<usize>],
     mode_row: Option<usize>,
+    staged: bool,
+    can_stage_line: bool,
 ) -> Vec<RenderedRow> {
     let number_width = number_width(diff);
     let mut rows = Vec::new();
@@ -232,6 +280,7 @@ fn inline_rows(
             hunk: None,
             diff: vec![row],
             hits: vec![(0, width, row)],
+            actions: Vec::new(),
         });
     }
 
@@ -241,21 +290,35 @@ fn inline_rows(
             hunk: Some(hunk_index),
             diff: vec![hunk_rows[hunk_index]],
             hits: Vec::new(),
+            actions: Vec::new(),
         });
 
         for (line_index, line) in hunk.lines.iter().enumerate() {
             let diff_row = line_rows[hunk_index][line_index];
+            let glyph = gutter_glyph(line.kind, staged, can_stage_line);
+            let hovered = app.hover_line_action == Some(diff_row);
             rows.push(RenderedRow {
-                line: diff_line(line, width, number_width, theme),
+                line: diff_line(line, width, number_width, theme, glyph, hovered),
                 hunk: None,
                 diff: vec![diff_row],
                 hits: vec![(0, width, diff_row)],
+                actions: if glyph.is_some() {
+                    vec![(0, 2, diff_row)]
+                } else {
+                    Vec::new()
+                },
             });
         }
     }
 
-    let _ = app;
     rows
+}
+
+pub(crate) fn gutter_glyph(kind: LineKind, staged: bool, can_stage_line: bool) -> Option<char> {
+    if !can_stage_line || !matches!(kind, LineKind::Add | LineKind::Del) {
+        return None;
+    }
+    Some(if staged { '−' } else { '+' })
 }
 
 fn draw_toolbar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, side_by_side: bool) {
@@ -351,7 +414,14 @@ pub(crate) fn hunk_line(hunk: &Hunk, width: usize, action: &str, theme: &Theme) 
     .style(Style::default().bg(theme.hunk_bg))
 }
 
-fn diff_line(line: &DiffLine, width: usize, number_width: usize, theme: &Theme) -> Line<'static> {
+fn diff_line(
+    line: &DiffLine,
+    width: usize,
+    number_width: usize,
+    theme: &Theme,
+    glyph: Option<char>,
+    hovered: bool,
+) -> Line<'static> {
     if line.kind == LineKind::Note {
         let mut spans = vec![Span::styled(
             format!("{}{}", " ".repeat(number_width * 2 + 4), line.text),
@@ -372,17 +442,46 @@ fn diff_line(line: &DiffLine, width: usize, number_width: usize, theme: &Theme) 
     };
 
     let text = expand_tabs(&line.text);
-    let mut spans = vec![
-        Span::styled(
-            format!("{old:>number_width$} {new:>number_width$} "),
-            Style::default().fg(theme.dim),
-        ),
-        Span::styled(format!("{sign} "), Style::default().fg(foreground)),
-        Span::styled(text, Style::default().fg(theme.text)),
-    ];
+    let mut spans = vec![action_span(glyph, hovered, theme, background)];
+    spans.push(Span::styled(
+        format!("{old:>number_width$} {new:>number_width$} "),
+        Style::default().fg(theme.dim),
+    ));
+    spans.push(Span::styled(
+        format!("{sign} "),
+        Style::default().fg(foreground),
+    ));
+    spans.push(Span::styled(text, Style::default().fg(theme.text)));
     pad_spans(&mut spans, width, Style::default());
 
     Line::from(spans).style(Style::default().bg(background))
+}
+
+pub(crate) fn action_span(
+    glyph: Option<char>,
+    hovered: bool,
+    theme: &Theme,
+    background: Color,
+) -> Span<'static> {
+    match glyph {
+        Some(glyph) => {
+            let (foreground, background) = if hovered {
+                (Color::Black, theme.accent)
+            } else if glyph == '+' {
+                (theme.added_fg, background)
+            } else {
+                (theme.badge_modified, background)
+            };
+            Span::styled(
+                format!("{glyph} "),
+                Style::default()
+                    .fg(foreground)
+                    .bg(background)
+                    .add_modifier(Modifier::BOLD),
+            )
+        }
+        None => Span::raw("  "),
+    }
 }
 
 /// Recolour every span, overriding added/removed backgrounds with the

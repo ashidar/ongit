@@ -33,6 +33,7 @@ inlinegit — keys
 mouse
   click a file       select it and show its diff
   click Stage Hunk   stage / unstage that hunk
+  click + / −        stage / unstage that single line
   click the message  place the cursor in the commit message
   click ✓            commit
   scroll wheel       move through the list / diff
