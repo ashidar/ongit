@@ -48,6 +48,7 @@ mouse
   click the message  place the cursor in the commit message
   click ✓            commit
   scroll wheel       move through the list / diff
+  drag the divider   resize the sidebar / diff split
 ";
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {

@@ -142,6 +142,7 @@ pub struct HitAreas {
     pub title_help: Rect,
     pub menu_button: Rect,
     pub menu_items: Vec<(Rect, usize)>,
+    pub sidebar_divider: Rect,
 }
 
 #[derive(Debug)]
@@ -184,6 +185,10 @@ pub struct App {
     pub hover_line_action: Option<usize>,
     pub hover_gap: Option<usize>,
     pub diff_context: u32,
+    pub sidebar_width: Option<u16>,
+    pub terminal_width: u16,
+    pub hover_divider: bool,
+    pub resizing_sidebar: bool,
     pub hover_graph: Option<usize>,
     pub graph: Graph,
     pub graph_cursor: usize,
@@ -251,6 +256,10 @@ impl App {
             hover_line_action: None,
             hover_gap: None,
             diff_context: config.context_lines,
+            sidebar_width: None,
+            terminal_width: 0,
+            hover_divider: false,
+            resizing_sidebar: false,
             hover_graph: None,
             graph_offset: 0,
             graph_view_height: 0,
@@ -439,6 +448,7 @@ impl App {
         self.hover_line_action = None;
         self.hover_gap = None;
         self.hover_graph = None;
+        self.hover_divider = false;
         self.hover_menu = None;
         self.hover_title = None;
         self.hover_commit = None;
@@ -1157,8 +1167,28 @@ impl App {
     }
 
     pub fn on_mouse(&mut self, mouse: MouseEvent) {
+        let position = Position::new(mouse.column, mouse.row);
         match mouse.kind {
-            MouseEventKind::Down(MouseButton::Left) => self.on_click(mouse.column, mouse.row),
+            MouseEventKind::Down(MouseButton::Left) => {
+                if self.hits.sidebar_divider.contains(position) {
+                    self.resizing_sidebar = true;
+                    self.sidebar_width = Some(self.hits.sidebar_divider.x);
+                    return;
+                }
+                self.resizing_sidebar = false;
+                self.on_click(mouse.column, mouse.row);
+            }
+            MouseEventKind::Drag(MouseButton::Left) => {
+                if self.resizing_sidebar {
+                    let max = self.terminal_width.saturating_sub(30).clamp(24, 60);
+                    let width = mouse.column.clamp(24, max);
+                    self.sidebar_width = Some(width);
+                    self.hover_divider = true;
+                }
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                self.resizing_sidebar = false;
+            }
             MouseEventKind::Moved => self.update_hover(mouse.column, mouse.row),
             MouseEventKind::ScrollUp => self.on_scroll(mouse.column, mouse.row, -3),
             MouseEventKind::ScrollDown => self.on_scroll(mouse.column, mouse.row, 3),
@@ -1247,6 +1277,7 @@ impl App {
             .iter()
             .find(|(rect, _, _)| rect.contains(position))
             .map(|(_, _, line)| *line);
+        self.hover_divider = self.hits.sidebar_divider.contains(position);
         self.hover_graph = self
             .hits
             .graph_rows

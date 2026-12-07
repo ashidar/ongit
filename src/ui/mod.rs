@@ -52,10 +52,17 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         ..area
     };
 
-    // Sidebar: 30–46 columns, always leaving room for the diff.
-    let max_sidebar = body.width.saturating_sub(24).max(1);
-    let sidebar_width = (u32::from(body.width) * 32 / 100).clamp(30, 46) as u16;
-    let sidebar_width = sidebar_width.min(max_sidebar);
+    app.terminal_width = body.width;
+    let min_sidebar = 24u16.min(body.width.saturating_sub(24)).max(1);
+    let max_sidebar = body.width.saturating_sub(30).min(60).max(min_sidebar);
+    let default_sidebar = (u32::from(body.width) * 32 / 100).clamp(30, 46) as u16;
+    let sidebar_width = app
+        .sidebar_width
+        .unwrap_or(default_sidebar)
+        .clamp(min_sidebar, max_sidebar);
+    if app.sidebar_width.is_some() {
+        app.sidebar_width = Some(sidebar_width);
+    }
 
     let sidebar = Rect {
         width: sidebar_width,
@@ -81,10 +88,16 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Block::default().style(Style::default().bg(theme.editor_bg)),
         main,
     );
+    let divider_color = if app.resizing_sidebar || app.hover_divider {
+        theme.accent
+    } else {
+        theme.panel_border
+    };
     frame.render_widget(
-        Block::default().style(Style::default().bg(theme.panel_border)),
+        Block::default().style(Style::default().bg(divider_color)),
         separator,
     );
+    app.hits.sidebar_divider = separator;
 
     let repos_header = if app.repos_visible { 1 } else { 0 };
     let repos_row = if app.repos_visible && app.repos_open {
