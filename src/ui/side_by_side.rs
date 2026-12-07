@@ -248,10 +248,10 @@ fn cell(
     let text = truncate(&text, text_width);
     let used = prefix_width + UnicodeWidthStr::width(text.as_str());
 
-    let mut spans = vec![action_span(glyph, hovered, theme, background)];
+    let mut spans = vec![action_span(glyph, hovered, theme, theme.gutter_bg)];
     spans.push(Span::styled(
         format!("{number_text:>number_width$} "),
-        Style::default().fg(theme.dim).bg(background),
+        Style::default().fg(theme.dim).bg(theme.gutter_bg),
     ));
     spans.extend([
         Span::styled(
