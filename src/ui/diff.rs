@@ -8,7 +8,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph, Wrap};
+use ratatui::widgets::{Paragraph, Wrap};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::{App, DiffRow, DiffSide, Focus};
@@ -39,12 +39,11 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = app.theme.clone();
     let rows = Layout::vertical([
         Constraint::Length(1), // toolbar
-        Constraint::Length(1), // divider
         Constraint::Min(1),    // diff
     ])
     .split(area);
 
-    let content = rows[2];
+    let content = rows[1];
     let side_by_side = match app.config.diff_mode {
         DiffMode::Auto => content.width >= 70,
         DiffMode::Inline => false,
@@ -60,10 +59,6 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     app.hits.line_actions.clear();
 
     draw_toolbar(frame, rows[0], app, &theme, side_by_side);
-    frame.render_widget(
-        Block::default().style(Style::default().bg(theme.panel_border)),
-        rows[1],
-    );
 
     if app.show_commit {
         match app.commit_detail.clone() {
