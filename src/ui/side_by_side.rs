@@ -5,6 +5,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use crate::app::DiffSide;
 use crate::git::diff::{DiffLine, FileDiff, LineKind};
 use crate::ui::diff::{
     RenderedRow, action_span, expand_tabs, gap_row, gutter_glyph, hunk_line, number_width,
@@ -52,6 +53,7 @@ pub(crate) fn build(
     hover: Option<usize>,
     wrap: bool,
     divider_highlight: bool,
+    text_selection: Option<(DiffSide, (usize, usize), (usize, usize))>,
 ) -> Vec<RenderedRow> {
     let mut rows = Vec::new();
     let mut gap_index = 0usize;
@@ -70,6 +72,7 @@ pub(crate) fn build(
             hunk: None,
             diff: vec![row],
             hits: vec![(0, width, row)],
+            sides: Vec::new(),
             actions: Vec::new(),
             gap: None,
         });
@@ -86,6 +89,7 @@ pub(crate) fn build(
             hunk: Some(hunk_index),
             diff: vec![hunk_rows[hunk_index]],
             hits: Vec::new(),
+            sides: Vec::new(),
             actions: Vec::new(),
             gap: None,
         });
@@ -110,6 +114,7 @@ pub(crate) fn build(
                         hover,
                         wrap,
                         divider_highlight,
+                        text_selection,
                     ));
                     index += 1;
                 }
@@ -147,6 +152,7 @@ pub(crate) fn build(
                             hover,
                             wrap,
                             divider_highlight,
+                            text_selection,
                         ));
                     }
                     for note in notes {
@@ -183,12 +189,15 @@ fn pair(
     hover: Option<usize>,
     wrap: bool,
     divider_highlight: bool,
+    text_selection: Option<(DiffSide, (usize, usize), (usize, usize))>,
 ) -> Vec<RenderedRow> {
     let left_row = left.map(|index| line_rows[hunk][index]);
     let right_row = right.map(|index| line_rows[hunk][index]);
     let left_glyph = left.and_then(|index| gutter_glyph(lines[index].kind, staged, can_stage_line));
     let right_glyph =
         right.and_then(|index| gutter_glyph(lines[index].kind, staged, can_stage_line));
+    let left_selected = is_selected(text_selection, DiffSide::Left, hunk, left);
+    let right_selected = is_selected(text_selection, DiffSide::Right, hunk, right);
 
     let left_cells = cell(
         left.map(|index| &lines[index]),
@@ -198,6 +207,7 @@ fn pair(
         theme,
         left_glyph,
         left_row.is_some() && left_row == hover,
+        left_selected,
         wrap,
     );
     let right_cells = cell(
@@ -208,6 +218,7 @@ fn pair(
         theme,
         right_glyph,
         right_row.is_some() && right_row == hover,
+        right_selected,
         wrap,
     );
 
@@ -245,6 +256,14 @@ fn pair(
         actions.push((left_width + 1, 2, row));
     }
 
+    let mut sides = Vec::new();
+    if let Some(index) = left {
+        sides.push((0, left_width, DiffSide::Left, hunk, index));
+    }
+    if let Some(index) = right {
+        sides.push((left_width + 1, right_width, DiffSide::Right, hunk, index));
+    }
+
     let visual_rows = left_cells.len().max(right_cells.len());
     (0..visual_rows)
         .map(|segment| {
@@ -274,6 +293,7 @@ fn pair(
                 hunk: None,
                 diff: diff.clone(),
                 hits: hits.clone(),
+                sides: sides.clone(),
                 actions: if segment == 0 {
                     actions.clone()
                 } else {
@@ -292,6 +312,25 @@ fn blank_cell(width: usize, theme: &Theme) -> Vec<Span<'static>> {
     )]
 }
 
+fn is_selected(
+    selection: Option<(DiffSide, (usize, usize), (usize, usize))>,
+    side: DiffSide,
+    hunk: usize,
+    line: Option<usize>,
+) -> bool {
+    let Some((selected_side, start, end)) = selection else {
+        return false;
+    };
+    if selected_side != side {
+        return false;
+    }
+    let Some(line) = line else {
+        return false;
+    };
+    let position = (hunk, line);
+    position >= start && position <= end
+}
+
 #[allow(clippy::too_many_arguments)]
 fn cell(
     line: Option<&DiffLine>,
@@ -301,13 +340,18 @@ fn cell(
     theme: &Theme,
     glyph: Option<char>,
     hovered: bool,
+    selected: bool,
     wrap: bool,
 ) -> Vec<Vec<Span<'static>>> {
     let kind = line.map(|line| line.kind);
-    let (background, foreground) = match (kind, side) {
-        (Some(LineKind::Del), Side::Left) => (theme.removed_bg, theme.removed_fg),
-        (Some(LineKind::Add), Side::Right) => (theme.added_bg, theme.added_fg),
-        _ => (theme.editor_bg, theme.text),
+    let (background, foreground) = if selected {
+        (theme.text_selection, theme.text)
+    } else {
+        match (kind, side) {
+            (Some(LineKind::Del), Side::Left) => (theme.removed_bg, theme.removed_fg),
+            (Some(LineKind::Add), Side::Right) => (theme.added_bg, theme.added_fg),
+            _ => (theme.editor_bg, theme.text),
+        }
     };
 
     let number = line.and_then(|line| match side {
@@ -384,6 +428,7 @@ fn note_row(text: &str, width: usize, diff_row: usize, theme: &Theme) -> Rendere
         hunk: None,
         diff: vec![diff_row],
         hits: vec![(0, width, diff_row)],
+        sides: Vec::new(),
         actions: Vec::new(),
         gap: None,
     }
@@ -469,6 +514,7 @@ mod tests {
             None,
             true,
             false,
+            None,
         );
 
         // header + context + 2 paired rows + context
@@ -519,6 +565,7 @@ mod tests {
             None,
             true,
             false,
+            None,
         );
         assert_eq!(rows.len(), 3);
         assert!(row_text(&rows[1]).contains("gone"));
@@ -562,6 +609,7 @@ mod tests {
             None,
             true,
             false,
+            None,
         );
 
         // header + three visual rows for the wrapped pair
@@ -616,10 +664,72 @@ mod tests {
             None,
             false,
             false,
+            None,
         );
 
         assert_eq!(rows.len(), 2);
         assert!(row_text(&rows[1]).contains('…'));
+    }
+
+    #[test]
+    fn only_the_selected_side_is_highlighted() {
+        let diff = FileDiff {
+            path: "f".to_string(),
+            hunks: vec![Hunk {
+                old_start: 1,
+                old_count: 1,
+                new_start: 1,
+                new_count: 1,
+                section: None,
+                lines: vec![
+                    line(LineKind::Context, "same"),
+                    line(LineKind::Del, "old"),
+                    line(LineKind::Add, "new"),
+                ],
+            }],
+            ..FileDiff::default()
+        };
+        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let selection = Some((DiffSide::Right, (0, 2), (0, 2)));
+        let rows = build(
+            &diff,
+            60,
+            50,
+            "Stage Hunk",
+            &theme,
+            &[0],
+            &[vec![0, 1, 2]],
+            None,
+            &[],
+            None,
+            false,
+            true,
+            None,
+            true,
+            false,
+            selection,
+        );
+
+        let row = &rows[2];
+        assert!(
+            row.sides
+                .iter()
+                .any(|(_, _, side, _, line)| *side == DiffSide::Right && *line == 2)
+        );
+        let divider = row
+            .line
+            .spans
+            .iter()
+            .position(|span| span.content == "│")
+            .expect("divider");
+        let left_selected = row.line.spans[..divider]
+            .iter()
+            .any(|span| span.style.bg == Some(theme.text_selection));
+        let right_selected = row.line.spans[divider + 1..]
+            .iter()
+            .any(|span| span.style.bg == Some(theme.text_selection));
+        assert!(!left_selected);
+        assert!(right_selected);
     }
 
     #[test]
@@ -658,6 +768,7 @@ mod tests {
             None,
             true,
             true,
+            None,
         );
 
         let rendered = row_text(&rows[1]);

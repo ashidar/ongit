@@ -245,6 +245,23 @@ impl Input {
             .unwrap_or(0);
     }
 
+    /// Move the cursor to the start of a zero-based logical line.
+    pub fn goto_line(&mut self, line: usize) {
+        let line = line.min(self.line_count().saturating_sub(1));
+        let mut current = 0usize;
+        let mut start = 0usize;
+        for (index, ch) in self.chars.iter().enumerate() {
+            if current == line {
+                break;
+            }
+            if *ch == '\n' {
+                current += 1;
+                start = index + 1;
+            }
+        }
+        self.cursor = start;
+    }
+
     pub fn end(&mut self) {
         self.cursor = self.chars[self.cursor..]
             .iter()
@@ -384,5 +401,15 @@ mod tests {
         assert_eq!(input.text_range(1, 4), "b\nc");
         assert_eq!(input.text_range(3, 99), "cd");
         assert_eq!(input.text_range(9, 10), "");
+    }
+
+    #[test]
+    fn goto_line_moves_to_the_line_start_and_clamps() {
+        let mut input = Input::default();
+        input.set("one\ntwo\nthree");
+        input.goto_line(1);
+        assert_eq!(input.cursor_position(), (1, 0));
+        input.goto_line(99);
+        assert_eq!(input.cursor_position(), (2, 0));
     }
 }

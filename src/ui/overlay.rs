@@ -40,6 +40,11 @@ og — keys
   j / k              move through commits (shows the commit)
   tab                jump from the graph to the diff / back
 
+  side-by-side diff
+  click / drag       select lines on one side
+  ctrl+c             copy the selected side (no line numbers)
+  enter              edit the selected line in the file editor
+
   explorer / editor
   j / k              move through the file tree
   enter, space       open the selected file

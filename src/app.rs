@@ -62,6 +62,22 @@ pub enum Focus {
     Diff,
 }
 
+/// Which pane of a side-by-side diff a line belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiffSide {
+    Left,
+    Right,
+}
+
+impl DiffSide {
+    pub fn label(self) -> &'static str {
+        match self {
+            DiffSide::Left => "before",
+            DiffSide::Right => "after",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommitAction {
     Commit,
@@ -302,6 +318,7 @@ pub struct HitAreas {
     pub hunks: Vec<(Rect, usize)>,
     pub hunk_actions: Vec<(Rect, usize)>,
     pub diff_lines: Vec<(Rect, usize)>,
+    pub diff_sides: Vec<(Rect, usize, usize, usize, DiffSide)>,
     pub line_actions: Vec<(Rect, usize)>,
     pub diff_gaps: Vec<(Rect, usize, usize)>,
     pub repositories_header: Rect,
@@ -345,6 +362,8 @@ pub struct App {
     pub diff_rows: Vec<DiffRow>,
     pub diff_cursor: usize,
     pub diff_anchor: Option<usize>,
+    pub diff_text_anchor: Option<(DiffSide, usize, usize)>,
+    pub diff_text_cursor: Option<(DiffSide, usize, usize)>,
     pub diff_offset: usize,
     pub diff_view_height: usize,
     pub diff_width: usize,
@@ -375,6 +394,7 @@ pub struct App {
     pub hover_diff_divider: bool,
     pub resizing_diff: bool,
     selecting_file: bool,
+    selecting_diff_text: bool,
     pub hover_graph: Option<usize>,
     pub graph: Graph,
     pub graph_cursor: usize,
@@ -436,6 +456,8 @@ impl App {
             diff_rows: Vec::new(),
             diff_cursor: 0,
             diff_anchor: None,
+            diff_text_anchor: None,
+            diff_text_cursor: None,
             diff_offset: 0,
             diff_view_height: 0,
             diff_width: 0,
@@ -466,6 +488,7 @@ impl App {
             hover_diff_divider: false,
             resizing_diff: false,
             selecting_file: false,
+            selecting_diff_text: false,
             hover_graph: None,
             graph_offset: 0,
             graph_view_height: 0,
@@ -601,6 +624,9 @@ impl App {
         self.diff_rows.clear();
         self.diff_cursor = 0;
         self.diff_anchor = None;
+        self.diff_text_anchor = None;
+        self.diff_text_cursor = None;
+        self.selecting_diff_text = false;
         self.diff_offset = 0;
     }
 
@@ -812,6 +838,105 @@ impl App {
             Err(err) => self.set_error(format!("copy failed: {err}")),
         }
         true
+    }
+
+    /// Ordered selection within one side of a side-by-side diff.
+    pub fn diff_text_selection(&self) -> Option<(DiffSide, (usize, usize), (usize, usize))> {
+        let (side, anchor_hunk, anchor_line) = self.diff_text_anchor?;
+        let (cursor_side, cursor_hunk, cursor_line) = self.diff_text_cursor?;
+        if side != cursor_side {
+            return None;
+        }
+        let anchor = (anchor_hunk, anchor_line);
+        let cursor = (cursor_hunk, cursor_line);
+        Some((side, anchor.min(cursor), anchor.max(cursor)))
+    }
+
+    /// Copy the selected lines from one side of the diff. Line numbers are not
+    /// part of the diff text, so they are never included.
+    fn copy_diff_selection(&mut self) -> bool {
+        let Some((side, start, end)) = self.diff_text_selection() else {
+            return false;
+        };
+        let Some(diff) = self.diff.as_ref() else {
+            return false;
+        };
+        let lines = selected_diff_lines(diff, side, start, end);
+        if lines.is_empty() {
+            return false;
+        }
+        let text = lines.join("\n");
+        match crate::clipboard::copy(&text) {
+            Ok(()) => self.set_info(format!(
+                "Copied {} line(s) from the {} side",
+                lines.len(),
+                side.label()
+            )),
+            Err(err) => self.set_error(format!("copy failed: {err}")),
+        }
+        true
+    }
+
+    fn start_diff_text_selection(&mut self, row: usize, hunk: usize, line: usize, side: DiffSide) {
+        self.diff_cursor = row;
+        self.diff_anchor = None;
+        self.diff_text_anchor = Some((side, hunk, line));
+        self.diff_text_cursor = Some((side, hunk, line));
+        self.selecting_diff_text = true;
+    }
+
+    fn extend_diff_text_selection(&mut self, position: Position) {
+        let Some((_, row, hunk, line, side)) = self
+            .hits
+            .diff_sides
+            .iter()
+            .find(|(rect, _, _, _, _)| rect.contains(position))
+            .copied()
+        else {
+            return;
+        };
+        let Some((anchor_side, _, _)) = self.diff_text_anchor else {
+            return;
+        };
+        if side != anchor_side {
+            return;
+        }
+        self.diff_text_cursor = Some((side, hunk, line));
+        self.diff_cursor = row;
+    }
+
+    /// Open the working-tree file at the line currently selected in the diff.
+    fn edit_diff_line(&mut self) {
+        if self.show_commit || self.active_file_tab().is_some() {
+            return;
+        }
+        let Some((side, hunk, line_index)) = self.diff_text_cursor else {
+            return;
+        };
+        let Some((_, change)) = self.current().cloned() else {
+            return;
+        };
+        let number = self.diff.as_ref().and_then(|diff| {
+            let line = diff.hunks.get(hunk)?.lines.get(line_index)?;
+            match side {
+                DiffSide::Left => line.old_no.or(line.new_no),
+                DiffSide::Right => line.new_no.or(line.old_no),
+            }
+        });
+        let Some(number) = number else {
+            return;
+        };
+        self.open_file_tab(&change.path);
+        if self.active_file_tab().is_none() {
+            return;
+        }
+        if let Some(index) = self.active_tab
+            && let Some(file) = self.tabs[index].file.as_mut()
+        {
+            file.input.goto_line(number.saturating_sub(1) as usize);
+        }
+        self.focus = Focus::Diff;
+        self.file_editing = true;
     }
 
     fn open_commit_tab(&mut self, hash: &str, preview: bool) {
@@ -1211,6 +1336,9 @@ impl App {
             if self.confirm.is_none() && self.copy_selection() {
                 return Ok(());
             }
+            if self.confirm.is_none() && self.copy_diff_selection() {
+                return Ok(());
+            }
             self.should_quit = true;
             return Ok(());
         }
@@ -1355,6 +1483,8 @@ impl App {
                     self.open_explorer_entry();
                 } else if self.active_file_tab().is_some() {
                     self.file_editing = true;
+                } else if self.focus == Focus::Diff && self.diff_text_cursor.is_some() {
+                    self.edit_diff_line();
                 }
             }
             KeyCode::Char('j') | KeyCode::Down => self.move_cursor(1),
@@ -2134,6 +2264,7 @@ impl App {
                 self.resizing_sidebar = false;
                 self.resizing_diff = false;
                 self.selecting_file = false;
+                self.selecting_diff_text = false;
                 self.on_click(mouse.column, mouse.row);
             }
             MouseEventKind::Drag(MouseButton::Left) => {
@@ -2149,8 +2280,10 @@ impl App {
                     let width = mouse.column.saturating_sub(ACTIVITY_WIDTH).clamp(24, max);
                     self.sidebar_width = Some(width);
                     self.hover_divider = true;
-                } else {
+                } else if self.selecting_file {
                     self.extend_file_selection(position);
+                } else if self.selecting_diff_text {
+                    self.extend_diff_text_selection(position);
                 }
             }
             MouseEventKind::Up(MouseButton::Left) => {
@@ -2166,6 +2299,7 @@ impl App {
                     self.selecting_file = false;
                     self.settle_file_selection();
                 }
+                self.selecting_diff_text = false;
             }
             MouseEventKind::Moved => self.update_hover(mouse.column, mouse.row),
             MouseEventKind::ScrollUp => self.on_scroll(mouse.column, mouse.row, -3),
@@ -2638,6 +2772,18 @@ impl App {
                 self.selecting_file = true;
                 return;
             }
+            let side_hit = self
+                .hits
+                .diff_sides
+                .iter()
+                .find(|(rect, _, _, _, _)| rect.contains(position))
+                .copied();
+            if let Some((_, row, hunk, line, side)) = side_hit {
+                self.start_diff_text_selection(row, hunk, line, side);
+                return;
+            }
+            self.diff_text_anchor = None;
+            self.diff_text_cursor = None;
             let line = self
                 .hits
                 .diff_lines
@@ -2882,6 +3028,33 @@ impl FsWatcher {
 
 /// Ignore the noisy parts of `.git` (objects, logs, hooks) but notice refs,
 /// the index and in-progress operations.
+/// Text of the lines on one side of a diff, in document order. Line numbers
+/// belong to the gutter, not the diff text, so they are never included.
+fn selected_diff_lines(
+    diff: &FileDiff,
+    side: DiffSide,
+    start: (usize, usize),
+    end: (usize, usize),
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (hunk_index, hunk) in diff.hunks.iter().enumerate() {
+        for (line_index, line) in hunk.lines.iter().enumerate() {
+            let position = (hunk_index, line_index);
+            if position < start || position > end {
+                continue;
+            }
+            let present = match side {
+                DiffSide::Left => line.old_no.is_some(),
+                DiffSide::Right => line.new_no.is_some(),
+            };
+            if present {
+                lines.push(line.text.clone());
+            }
+        }
+    }
+    lines
+}
+
 fn is_relevant(path: &Path, git_dir: &Path) -> bool {
     let Ok(relative) = path.strip_prefix(git_dir) else {
         return true;
@@ -2926,5 +3099,47 @@ mod tests {
         let message = Confirm::QuitUnsaved(paths).message();
         assert!(message.contains("12 files have unsaved changes"));
         assert!(message.contains("… and 4 more"));
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+    use crate::git::diff::{DiffLine, Hunk, LineKind};
+
+    fn line(kind: LineKind, text: &str, old_no: Option<u32>, new_no: Option<u32>) -> DiffLine {
+        DiffLine {
+            kind,
+            text: text.to_string(),
+            old_no,
+            new_no,
+        }
+    }
+
+    #[test]
+    fn diff_copy_takes_only_the_selected_side_without_line_numbers() {
+        let diff = FileDiff {
+            path: "f".to_string(),
+            hunks: vec![Hunk {
+                old_start: 1,
+                old_count: 2,
+                new_start: 1,
+                new_count: 2,
+                section: None,
+                lines: vec![
+                    line(LineKind::Context, "same", Some(1), Some(1)),
+                    line(LineKind::Del, "old", Some(2), None),
+                    line(LineKind::Add, "new", None, Some(2)),
+                    line(LineKind::Context, "tail", Some(3), Some(3)),
+                ],
+            }],
+            ..FileDiff::default()
+        };
+
+        let left = selected_diff_lines(&diff, DiffSide::Left, (0, 0), (0, 3));
+        assert_eq!(left, vec!["same", "old", "tail"]);
+
+        let right = selected_diff_lines(&diff, DiffSide::Right, (0, 0), (0, 3));
+        assert_eq!(right, vec!["same", "new", "tail"]);
     }
 }

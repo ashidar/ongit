@@ -133,7 +133,10 @@ The layout is also mouse-aware: hovering a change highlights the row and reveals
 Clicking the row shows its diff, clicking `Stage Hunk` on a hunk header stages
 that hunk, and clicking the `+` / `−` in a line's gutter stages or unstages just
 that line (in both inline and side-by-side views). In side-by-side view, dragging
-the middle `│` divider resizes the two panes; `[` / `]` move it in steps.
+the middle `│` divider resizes the two panes; `[` / `]` move it in steps. Click
+or drag lines in either pane to select them, `Ctrl+C` copies just that side
+(line numbers are not included), and `Enter` opens the working-tree file at the
+selected line for editing.
 
 The activity bar on the far left switches between the working-tree Explorer
 and Source Control. It uses Nerd Font icons by default and falls back to plain

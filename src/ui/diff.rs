@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::app::{App, DiffRow, Focus};
+use crate::app::{App, DiffRow, DiffSide, Focus};
 use crate::config::DiffMode;
 use crate::git::diff::{DiffLine, FileDiff, Hunk, LineKind};
 use crate::git::graph::CommitDetail;
@@ -27,6 +27,8 @@ pub(crate) struct RenderedRow {
     pub diff: Vec<usize>,
     /// Clickable areas as (x offset, width, logical row index).
     pub hits: Vec<(usize, usize, usize)>,
+    /// Side-by-side text areas as (x offset, width, side, hunk, line index).
+    pub sides: Vec<(usize, usize, DiffSide, usize, usize)>,
     /// Gutter stage buttons as (x offset, width, logical row index).
     pub actions: Vec<(usize, usize, usize)>,
     /// A collapsed context gap: (hidden lines, first hidden line number).
@@ -189,6 +191,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
             hover_action,
             wrap,
             divider_highlight,
+            app.diff_text_selection(),
         )
     } else {
         inline_rows(
@@ -227,6 +230,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     }
 
     let selection = app.diff_selection_range();
+    let text_selection = app.diff_text_selection();
     let cursor_focused = app.focus == Focus::Diff;
     for row in &mut rendered {
         let selected = selection.is_some_and(|(start, end)| {
@@ -235,7 +239,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
                 .any(|index| *index >= start && *index <= end)
         });
         let is_cursor = cursor_focused && row.diff.contains(&app.diff_cursor);
-        if selected || is_cursor {
+        if selected || (is_cursor && text_selection.is_none()) {
             let line = std::mem::take(&mut row.line);
             row.line = paint(line, theme.selection, is_cursor);
         }
@@ -296,6 +300,20 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
                     height: 1,
                 },
                 *diff_row,
+            ));
+        }
+        for (x, hit_width, side, hunk, line) in &row.sides {
+            app.hits.diff_sides.push((
+                Rect {
+                    x: content.x + *x as u16,
+                    y,
+                    width: *hit_width as u16,
+                    height: 1,
+                },
+                row.diff.first().copied().unwrap_or(0),
+                *hunk,
+                *line,
+                *side,
             ));
         }
         for (x, hit_width, diff_row) in &row.actions {
@@ -363,6 +381,7 @@ fn inline_rows(
             hunk: None,
             diff: vec![row],
             hits: vec![(0, width, row)],
+            sides: Vec::new(),
             actions: Vec::new(),
             gap: None,
         });
@@ -385,6 +404,7 @@ fn inline_rows(
             hunk: Some(hunk_index),
             diff: vec![hunk_rows[hunk_index]],
             hits: Vec::new(),
+            sides: Vec::new(),
             actions: Vec::new(),
             gap: None,
         });
@@ -403,6 +423,7 @@ fn inline_rows(
                     hunk: None,
                     diff: vec![diff_row],
                     hits: vec![(0, width, diff_row)],
+                    sides: Vec::new(),
                     actions: if segment == 0 && glyph.is_some() {
                         vec![(0, 2, diff_row)]
                     } else {
@@ -486,6 +507,7 @@ pub(crate) fn gap_row(
         hunk: None,
         diff: Vec::new(),
         hits: Vec::new(),
+        sides: Vec::new(),
         actions: Vec::new(),
         gap: Some((hidden, line)),
     }
