@@ -1,13 +1,19 @@
 //! The left pane: commit input at the top, then staged and working-tree
 //! changes with right-aligned status badges.
 
-use crate::app::{App, Focus, Group};
+use crate::app::{App, ChangeAction, Focus, Group};
 use crate::ui::{pad_spans, right_align, span_width, theme::Theme};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+
+struct RowLayout {
+    line: usize,
+    item: usize,
+    actions: Vec<(usize, ChangeAction)>,
+}
 
 pub fn render_header(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = app.theme.clone();
@@ -37,6 +43,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     app.list_view_height = area.height as usize;
     app.hits.list = area;
     app.hits.rows.clear();
+    app.hits.changes_actions.clear();
 
     if app.items.is_empty() {
         let mut spans = vec![
@@ -56,7 +63,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 
     let width = area.width as usize;
     let mut lines: Vec<Line> = Vec::new();
-    let mut row_lines: Vec<(usize, usize)> = Vec::new();
+    let mut row_lines: Vec<RowLayout> = Vec::new();
     let mut selected_line = 0usize;
     let mut item_index = 0usize;
 
@@ -72,11 +79,27 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
             if selected {
                 selected_line = lines.len();
             }
-            row_lines.push((lines.len(), item_index));
             let hovered = app.hover_item == Some(item_index);
-            lines.push(file_row(
-                change, group, selected, hovered, width, &theme, app.focus,
-            ));
+            let hover_action = app
+                .hover_change_action
+                .filter(|(index, _)| *index == item_index)
+                .map(|(_, action)| action);
+            let (line, actions) = file_row(
+                change,
+                group,
+                selected,
+                hovered,
+                hover_action,
+                width,
+                &theme,
+                app.focus,
+            );
+            row_lines.push(RowLayout {
+                line: lines.len(),
+                item: item_index,
+                actions,
+            });
+            lines.push(line);
             item_index += 1;
         }
     }
@@ -92,11 +115,11 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         app.list_offset = app.list_offset.min(max_offset);
     }
 
-    for (line, item) in row_lines {
-        if line < app.list_offset || line >= app.list_offset + height.max(1) {
+    for row in row_lines {
+        if row.line < app.list_offset || row.line >= app.list_offset + height.max(1) {
             continue;
         }
-        let y = area.y + (line - app.list_offset) as u16;
+        let y = area.y + (row.line - app.list_offset) as u16;
         if y < area.y + area.height {
             app.hits.rows.push((
                 Rect {
@@ -105,8 +128,20 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
                     width: area.width,
                     height: 1,
                 },
-                item,
+                row.item,
             ));
+            for (offset, action) in row.actions {
+                app.hits.changes_actions.push((
+                    Rect {
+                        x: area.x + offset as u16,
+                        y,
+                        width: 2,
+                        height: 1,
+                    },
+                    row.item,
+                    action,
+                ));
+            }
         }
     }
 
@@ -141,15 +176,17 @@ fn group_header(group: Group, count: usize, width: usize, theme: &Theme) -> Line
     Line::from(spans)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn file_row(
     change: &crate::git::status::Change,
     group: Group,
     selected: bool,
     hovered: bool,
+    hover_action: Option<ChangeAction>,
     width: usize,
     theme: &Theme,
     focus: Focus,
-) -> Line<'static> {
+) -> (Line<'static>, Vec<(usize, ChangeAction)>) {
     let badge = change.badge(group.staged());
     let (name, dir) = split_path(&change.path);
 
@@ -168,10 +205,35 @@ fn file_row(
         ));
     }
 
-    // Right-align the status letter.
+    let actions: Vec<(ChangeAction, &str)> = if hovered {
+        match group {
+            Group::Staged => vec![(ChangeAction::Unstage, "−")],
+            Group::Changes => vec![(ChangeAction::Discard, "↶"), (ChangeAction::Stage, "+")],
+        }
+    } else {
+        Vec::new()
+    };
+    let action_width = actions.len() * 2;
+
+    // Right-align the status letter, leaving room for hover actions.
     let used = span_width(&spans);
-    let padding = width.saturating_sub(used + 2);
+    let padding = width.saturating_sub(used + action_width + 2);
     spans.push(Span::raw(" ".repeat(padding)));
+
+    let action_start = width.saturating_sub(2 + action_width);
+    let mut action_hits = Vec::new();
+    for (index, (action, glyph)) in actions.into_iter().enumerate() {
+        let style = if hover_action == Some(action) {
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.dim)
+        };
+        action_hits.push((action_start + index * 2, action));
+        spans.push(Span::styled(format!("{glyph} "), style));
+    }
+
     spans.push(Span::styled(
         badge.to_string(),
         Style::default()
@@ -191,7 +253,7 @@ fn file_row(
     } else if hovered {
         line = line.style(Style::default().bg(theme.hover));
     }
-    line
+    (line, action_hits)
 }
 
 fn split_path(path: &str) -> (String, String) {
@@ -203,4 +265,90 @@ fn split_path(path: &str) -> (String, String) {
 
 fn clamp_u16(value: usize) -> u16 {
     value.min(u16::MAX as usize) as u16
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ThemeKind;
+    use crate::git::status::{Change, Kind};
+
+    fn change(path: &str) -> Change {
+        Change {
+            path: path.to_string(),
+            orig_path: None,
+            index: '.',
+            worktree: 'M',
+            kind: Kind::Normal,
+            submodule: false,
+        }
+    }
+
+    fn row_text(line: &Line<'static>) -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    }
+
+    #[test]
+    fn hovering_an_unstaged_file_shows_discard_and_stage_actions() {
+        let theme = Theme::for_kind(ThemeKind::Dark);
+        let (line, actions) = file_row(
+            &change("src/main.rs"),
+            Group::Changes,
+            false,
+            true,
+            None,
+            50,
+            &theme,
+            Focus::Changes,
+        );
+
+        assert!(row_text(&line).contains("↶ +"));
+        assert_eq!(
+            actions,
+            vec![(44, ChangeAction::Discard), (46, ChangeAction::Stage)]
+        );
+    }
+
+    #[test]
+    fn hovering_a_staged_file_shows_unstage_only() {
+        let theme = Theme::for_kind(ThemeKind::Dark);
+        let (line, actions) = file_row(
+            &change("src/main.rs"),
+            Group::Staged,
+            false,
+            true,
+            None,
+            50,
+            &theme,
+            Focus::Changes,
+        );
+
+        let text = row_text(&line);
+        assert!(text.contains('−'));
+        assert!(!text.contains('↶'));
+        assert_eq!(actions, vec![(46, ChangeAction::Unstage)]);
+    }
+
+    #[test]
+    fn actions_are_hidden_when_the_row_is_not_hovered() {
+        let theme = Theme::for_kind(ThemeKind::Dark);
+        let (line, actions) = file_row(
+            &change("src/main.rs"),
+            Group::Changes,
+            false,
+            false,
+            None,
+            50,
+            &theme,
+            Focus::Changes,
+        );
+
+        let text = row_text(&line);
+        assert!(!text.contains('↶'));
+        assert!(!text.contains('+'));
+        assert!(actions.is_empty());
+    }
 }

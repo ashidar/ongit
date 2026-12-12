@@ -123,10 +123,11 @@ instead of freezing the terminal.
 which sections are visible; each section title can also be clicked to collapse
 or expand it. The ⟳, ? and ☰ icons are clickable and highlight on hover.
 
-The layout is also mouse-aware: hovering a file highlights the row, clicking
-it shows its diff, clicking `Stage Hunk` on a hunk header stages that hunk,
-and clicking the `+` / `−` in a line's gutter stages or unstages just that
-line (in both inline and side-by-side views). In side-by-side view, dragging
+The layout is also mouse-aware: hovering a file highlights the row and reveals
+`+` / `↶` actions for staging or discarding it (`−` unstages a staged file).
+Clicking the row shows its diff, clicking `Stage Hunk` on a hunk header stages
+that hunk, and clicking the `+` / `−` in a line's gutter stages or unstages just
+that line (in both inline and side-by-side views). In side-by-side view, dragging
 the middle `│` divider resizes the two panes; `[` / `]` move it in steps.
 Clicking the message box lets
 you type, and the commit area uses a framed message field that grows from one

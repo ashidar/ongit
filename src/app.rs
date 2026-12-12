@@ -74,6 +74,14 @@ pub enum TitleAction {
     Menu,
 }
 
+/// Per-file actions shown on hover in the Changes list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeAction {
+    Stage,
+    Unstage,
+    Discard,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Overlay {
     Help,
@@ -169,6 +177,7 @@ pub struct HitAreas {
     pub commit_options: Vec<(Rect, usize)>,
     pub list: Rect,
     pub rows: Vec<(Rect, usize)>,
+    pub changes_actions: Vec<(Rect, usize, ChangeAction)>,
     pub diff: Rect,
     pub diff_divider: Rect,
     pub hunks: Vec<(Rect, usize)>,
@@ -227,6 +236,7 @@ pub struct App {
     pub should_quit: bool,
     pub hits: HitAreas,
     pub hover_item: Option<usize>,
+    pub hover_change_action: Option<(usize, ChangeAction)>,
     pub hover_line_action: Option<usize>,
     pub hover_gap: Option<usize>,
     pub diff_context: u32,
@@ -306,6 +316,7 @@ impl App {
             should_quit: false,
             hits: HitAreas::default(),
             hover_item: None,
+            hover_change_action: None,
             hover_line_action: None,
             hover_gap: None,
             diff_context: config.context_lines,
@@ -500,6 +511,7 @@ impl App {
 
     pub fn on_key(&mut self, key: KeyEvent) -> Result<()> {
         self.hover_item = None;
+        self.hover_change_action = None;
         self.hover_line_action = None;
         self.hover_gap = None;
         self.hover_graph = None;
@@ -775,6 +787,38 @@ impl App {
             return;
         }
         self.confirm = Some(Confirm::Discard(change));
+    }
+
+    fn apply_change_action(&mut self, index: usize, action: ChangeAction) {
+        let Some((group, change)) = self.items.get(index).cloned() else {
+            return;
+        };
+        let had_commit = self.show_commit;
+        let changed = index != self.cursor;
+        self.editing = false;
+        self.focus = Focus::Changes;
+        self.show_commit = false;
+        self.commit_detail = None;
+        if changed {
+            self.cursor = index;
+            self.diff_context = self.config.context_lines;
+        }
+        if changed || had_commit {
+            self.reload_diff();
+        }
+
+        match action {
+            ChangeAction::Stage if group == Group::Changes => self.toggle_stage(),
+            ChangeAction::Unstage if group == Group::Staged => self.toggle_stage(),
+            ChangeAction::Discard if group == Group::Changes => {
+                if change.kind == status::Kind::Unmerged {
+                    self.set_error("Resolve the conflict before discarding it".to_string());
+                    return;
+                }
+                self.confirm = Some(Confirm::Discard(change));
+            }
+            _ => {}
+        }
     }
 
     fn toggle_stage(&mut self) {
@@ -1395,6 +1439,12 @@ impl App {
             .iter()
             .find(|(rect, _)| rect.contains(position))
             .map(|(_, index)| *index);
+        self.hover_change_action = self
+            .hits
+            .changes_actions
+            .iter()
+            .find(|(rect, _, _)| rect.contains(position))
+            .map(|(_, index, action)| (*index, *action));
         self.hover_line_action = self
             .hits
             .line_actions
@@ -1640,6 +1690,17 @@ impl App {
             return;
         }
 
+        let change_action_hit = self
+            .hits
+            .changes_actions
+            .iter()
+            .find(|(rect, _, _)| rect.contains(position))
+            .map(|(_, index, action)| (*index, *action));
+        if let Some((index, action)) = change_action_hit {
+            self.apply_change_action(index, action);
+            return;
+        }
+
         let row_hit = self
             .hits
             .rows
@@ -1754,6 +1815,7 @@ impl App {
 
     fn on_scroll(&mut self, column: u16, row: u16, delta: isize) {
         self.hover_item = None;
+        self.hover_change_action = None;
         self.hover_line_action = None;
         self.hover_graph = None;
         self.hover_menu = None;

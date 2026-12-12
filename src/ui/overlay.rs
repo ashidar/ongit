@@ -43,6 +43,8 @@ mouse
   click ⟳ / ? / ☰    refresh / help / section menu
   click ☰            show / hide Repositories, Changes, Graph
   click a file       select it and show its diff
+  hover a file       reveal stage / discard actions
+  click + / − / ↶    stage / unstage / discard that file
   click a commit     show that commit in the diff pane
   click a title      collapse / expand a section
   click Stage Hunk   stage / unstage that hunk
