@@ -148,7 +148,8 @@ text, then `Ctrl+C` copies it. Copying goes through the platform helper
 (`pbcopy`, `wl-copy`, `xclip` or `xsel`) and falls back to the OSC 52 escape
 sequence. Quitting with unsaved files asks whether to save
 them before exiting. Open files are syntax-highlighted for Rust, Markdown, TOML,
-JSON, YAML, Python, JavaScript/TypeScript, shell scripts, C/C++ and Go.
+JSON, YAML, Python, JavaScript/TypeScript, shell scripts, C/C++ and Go, with
+logical line numbers in a gutter next to the text.
 
 Clicking the message box lets
 you type, and the commit area uses a framed message field that grows from one

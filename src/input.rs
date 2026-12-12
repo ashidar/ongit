@@ -115,7 +115,7 @@ impl Input {
         self.cursor = (start + column).min(end);
     }
 
-    fn line_count(&self) -> usize {
+    pub fn line_count(&self) -> usize {
         1 + self.chars.iter().filter(|ch| **ch == '\n').count()
     }
 

@@ -297,6 +297,7 @@ pub struct HitAreas {
     pub tabs: Vec<(Rect, usize)>,
     pub tab_closes: Vec<(Rect, usize)>,
     pub diff: Rect,
+    pub file_text: Rect,
     pub diff_divider: Rect,
     pub hunks: Vec<(Rect, usize)>,
     pub hunk_actions: Vec<(Rect, usize)>,
@@ -727,7 +728,10 @@ impl App {
         let Some(index) = self.active_tab else {
             return;
         };
-        let body = self.hits.diff;
+        let text = self.hits.file_text;
+        if text.width == 0 || text.height == 0 {
+            return;
+        }
         let Some(offset) = self
             .tabs
             .get(index)
@@ -736,10 +740,10 @@ impl App {
         else {
             return;
         };
-        let row = offset + position.y.saturating_sub(body.y) as usize;
-        let column = position.x.saturating_sub(body.x) as usize;
+        let row = offset + position.y.saturating_sub(text.y) as usize;
+        let column = position.x.saturating_sub(text.x) as usize;
         if let Some(file) = self.tabs[index].file.as_mut() {
-            file.input.move_to_visual(body.width as usize, row, column);
+            file.input.move_to_visual(text.width as usize, row, column);
             file.selection = Some(file.input.cursor());
         }
         self.file_editing = true;
@@ -750,8 +754,8 @@ impl App {
         let Some(index) = self.active_tab else {
             return;
         };
-        let body = self.hits.diff;
-        if body.width == 0 || body.height == 0 {
+        let text = self.hits.file_text;
+        if text.width == 0 || text.height == 0 {
             return;
         }
         let Some(file) = self.tabs.get(index).and_then(|tab| tab.file.as_ref()) else {
@@ -763,14 +767,14 @@ impl App {
         let offset = file.offset;
         let x = position
             .x
-            .clamp(body.x, body.x + body.width.saturating_sub(1));
+            .clamp(text.x, text.x + text.width.saturating_sub(1));
         let y = position
             .y
-            .clamp(body.y, body.y + body.height.saturating_sub(1));
-        let row = offset + (y - body.y) as usize;
-        let column = (x - body.x) as usize;
+            .clamp(text.y, text.y + text.height.saturating_sub(1));
+        let row = offset + (y - text.y) as usize;
+        let column = (x - text.x) as usize;
         if let Some(file) = self.tabs[index].file.as_mut() {
-            file.input.move_to_visual(body.width as usize, row, column);
+            file.input.move_to_visual(text.width as usize, row, column);
         }
     }
 

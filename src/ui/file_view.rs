@@ -4,7 +4,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Block, Paragraph};
 
 use crate::app::{App, FileTab, Focus};
 use crate::input::VisualLine;
@@ -38,7 +38,16 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     app.diff_view_height = body.height as usize;
     app.hits.diff = body;
 
-    let (lines, (cursor_row, cursor_column)) = file.input.layout_with_source(body.width as usize);
+    let gutter_width = gutter_width(file.input.line_count()).min(body.width.saturating_sub(1));
+    let text_area = Rect {
+        x: body.x + gutter_width,
+        width: body.width.saturating_sub(gutter_width),
+        ..body
+    };
+    app.hits.file_text = text_area;
+
+    let text_width = (text_area.width as usize).max(1);
+    let (lines, (cursor_row, cursor_column)) = file.input.layout_with_source(text_width);
     let height = body.height as usize;
     let mut offset = file.offset;
     if app.file_editing && app.focus == Focus::Diff {
@@ -59,20 +68,72 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         file.offset = offset;
     }
 
+    draw_gutter(
+        frame,
+        Rect {
+            x: body.x,
+            width: gutter_width,
+            ..body
+        },
+        &lines,
+        offset,
+        height,
+        &theme,
+    );
     frame.render_widget(
         Paragraph::new(rendered).style(Style::default().fg(theme.text).bg(theme.editor_bg)),
-        body,
+        text_area,
     );
 
     if app.file_editing && app.focus == Focus::Diff && app.confirm.is_none() {
         let row = cursor_row.saturating_sub(offset);
         if row < height {
             frame.set_cursor_position(Position::new(
-                body.x + cursor_column as u16,
-                body.y + row as u16,
+                text_area.x + cursor_column as u16,
+                text_area.y + row as u16,
             ));
         }
     }
+}
+
+fn gutter_width(line_count: usize) -> u16 {
+    let digits = line_count.max(1).to_string().len().max(2);
+    (digits + 1) as u16
+}
+
+fn draw_gutter(
+    frame: &mut Frame,
+    area: Rect,
+    lines: &[VisualLine],
+    offset: usize,
+    height: usize,
+    theme: &Theme,
+) {
+    frame.render_widget(
+        Block::default().style(Style::default().bg(theme.gutter_bg)),
+        area,
+    );
+    if area.width <= 1 || area.height == 0 {
+        return;
+    }
+    let number_width = area.width as usize - 1;
+    let rows: Vec<Line> = lines
+        .iter()
+        .skip(offset)
+        .take(height)
+        .map(|line| {
+            let number = if line.start == 0 {
+                (line.logical + 1).to_string()
+            } else {
+                String::new()
+            };
+            Line::from(Span::styled(
+                format!("{number:>number_width$} "),
+                Style::default().fg(theme.dim).bg(theme.gutter_bg),
+            ))
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(rows), area);
 }
 
 /// Turn the visible visual lines into styled rows, keeping syntax colours
@@ -254,6 +315,44 @@ mod tests {
         assert_eq!(rows[0].spans.len(), 1);
         assert_eq!(rows[0].spans[0].content, "fn main");
         assert_eq!(rows[0].spans[0].style.fg, Some(theme.text));
+    }
+
+    #[test]
+    fn gutter_width_follows_the_line_number_digits() {
+        assert_eq!(gutter_width(1), 3);
+        assert_eq!(gutter_width(9), 3);
+        assert_eq!(gutter_width(10), 3);
+        assert_eq!(gutter_width(100), 4);
+    }
+
+    #[test]
+    fn gutter_numbers_only_the_first_segment_of_a_wrapped_line() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        use ratatui::layout::Position;
+
+        let mut input = Input::default();
+        input.set("abcdefgh\nxy");
+        let (lines, _) = input.layout_with_source(5);
+        let theme = Theme::for_kind(ThemeKind::Dark);
+
+        let backend = TestBackend::new(3, 3);
+        let mut terminal = Terminal::new(backend).expect("terminal");
+        terminal
+            .draw(|frame| {
+                draw_gutter(frame, Rect::new(0, 0, 3, 3), &lines, 0, 3, &theme);
+            })
+            .expect("draw");
+
+        let buffer = terminal.backend().buffer();
+        let row = |y| {
+            (0..3)
+                .map(|x| buffer[Position::new(x, y)].symbol().to_string())
+                .collect::<String>()
+        };
+        assert_eq!(row(0), " 1 ");
+        assert_eq!(row(1), "   ");
+        assert_eq!(row(2), " 2 ");
     }
 
     #[test]
