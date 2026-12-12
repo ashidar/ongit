@@ -674,6 +674,28 @@ impl App {
         self.activate_tab(index);
     }
 
+    /// Put the caret under the pointer and switch the active file into edit mode.
+    fn place_file_cursor(&mut self, position: Position) {
+        let Some(index) = self.active_tab else {
+            return;
+        };
+        let body = self.hits.diff;
+        let Some(offset) = self
+            .tabs
+            .get(index)
+            .and_then(|tab| tab.file.as_ref())
+            .map(|file| file.offset)
+        else {
+            return;
+        };
+        let row = offset + position.y.saturating_sub(body.y) as usize;
+        let column = position.x.saturating_sub(body.x) as usize;
+        if let Some(file) = self.tabs[index].file.as_mut() {
+            file.input.move_to_visual(body.width as usize, row, column);
+        }
+        self.file_editing = true;
+    }
+
     fn open_commit_tab(&mut self, hash: &str, preview: bool) {
         let kind = TabKind::Commit {
             hash: hash.to_string(),
@@ -2380,6 +2402,10 @@ impl App {
             self.focus = Focus::Diff;
             self.editing = false;
             if self.show_commit {
+                return;
+            }
+            if self.active_file_tab().is_some() {
+                self.place_file_cursor(position);
                 return;
             }
             let line = self

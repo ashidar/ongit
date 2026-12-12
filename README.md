@@ -138,7 +138,8 @@ The activity bar on the far left switches between the working-tree Explorer
 collapse it and a file to open it in a tab. Diffs and files share the tab bar at
 the top of the editor; click a tab to switch and `×` to close. Files opened from
 the Explorer are editable: they open in edit mode, `Ctrl+S` saves, `Esc`
-switches to view mode, and `Enter` returns to editing.
+switches to view mode, and `Enter` returns to editing. Clicking in the body
+places the caret under the pointer and starts editing there.
 
 Clicking the message box lets
 you type, and the commit area uses a framed message field that grows from one

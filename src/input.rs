@@ -144,6 +144,57 @@ impl Input {
         (lines, cursor_position)
     }
 
+    /// Move the cursor to the closest character to a visual line and column.
+    /// The mapping matches [`Input::layout`], so clicking a rendered cell puts
+    /// the caret on the character that was clicked.
+    pub fn move_to_visual(&mut self, width: usize, row: usize, column: usize) {
+        let width = width.max(1);
+        let mut positions: Vec<(usize, usize)> = Vec::with_capacity(self.chars.len() + 1);
+        let mut line = 0usize;
+        let mut col = 0usize;
+
+        for ch in &self.chars {
+            let char_width = if *ch == '\n' {
+                0
+            } else {
+                UnicodeWidthChar::width(*ch).unwrap_or(0).max(1)
+            };
+            if *ch != '\n' && col + char_width > width && col > 0 {
+                line += 1;
+                col = 0;
+            }
+            positions.push((line, col));
+            if *ch == '\n' {
+                line += 1;
+                col = 0;
+            } else {
+                col += char_width;
+            }
+        }
+        positions.push((line, col));
+
+        let last_line = positions.last().map(|(line, _)| *line).unwrap_or(0);
+        if row > last_line {
+            self.cursor = self.chars.len();
+            return;
+        }
+
+        let mut cursor = None;
+        for (index, (line, col)) in positions.iter().enumerate() {
+            if *line > row {
+                break;
+            }
+            if *line != row {
+                continue;
+            }
+            if *col > column {
+                break;
+            }
+            cursor = Some(index);
+        }
+        self.cursor = cursor.unwrap_or(0);
+    }
+
     pub fn home(&mut self) {
         self.cursor = self.chars[..self.cursor]
             .iter()
@@ -228,5 +279,41 @@ mod tests {
         input.set("ab\ncde");
         assert_eq!(input.cursor_position(), (1, 3));
         assert_eq!(input.lines().len(), 2);
+    }
+
+    #[test]
+    fn move_to_visual_places_the_caret_on_the_clicked_character() {
+        let mut input = Input::default();
+        input.set("abc\ndef");
+        input.move_to_visual(20, 1, 2);
+        assert_eq!(input.cursor_position(), (1, 2));
+
+        input.move_to_visual(20, 0, 1);
+        assert_eq!(input.cursor_position(), (0, 1));
+
+        input.move_to_visual(20, 0, 99);
+        assert_eq!(input.cursor_position(), (0, 3));
+    }
+
+    #[test]
+    fn move_to_visual_follows_wrapped_lines() {
+        let mut input = Input::default();
+        input.set("abcdefgh");
+
+        input.move_to_visual(5, 1, 2);
+        let (_, (line, column)) = input.layout(5);
+        assert_eq!((line, column), (1, 2));
+
+        input.move_to_visual(5, 0, 4);
+        let (_, (line, column)) = input.layout(5);
+        assert_eq!((line, column), (0, 4));
+    }
+
+    #[test]
+    fn move_to_visual_clamps_to_the_end_of_the_buffer() {
+        let mut input = Input::default();
+        input.set("ab");
+        input.move_to_visual(20, 10, 3);
+        assert_eq!(input.cursor(), 2);
     }
 }

@@ -52,6 +52,7 @@ mouse
   click ▤ / ⑂        switch Explorer / Source Control
   click a folder     expand / collapse it
   click a file       open it in a tab
+  click in a file    place the caret and start editing
   click a tab / ×    switch / close a tab
   click a change     select it and show its diff
   hover a change     reveal stage / discard actions
