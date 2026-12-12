@@ -2,40 +2,29 @@ English | [日本語](README.ja.md)
 
 # ongit
 
-VS Code's Source Control view, in your terminal.
+A terminal workspace for browsing, editing and committing.
 
 ![ongit demo](docs/demo.gif)
 
-ongit is a TUI for everyday git work: see staged and unstaged changes, read
-diffs, stage files, hunks or individual lines, and commit — without leaving the
+ongit opens your working tree as a file manager, lets you edit files in place,
+and keeps a VS Code-style Source Control view beside them — without leaving the
 keyboard. The command is `og`.
 
-Version 1.0.0 (macOS and Linux). ongit pairs the Source Control view with a
-working-tree Explorer in one window. The Source Control view is split into
+- **Explorer / file manager** — browse the tree, open tabs, and move around the
+  working tree.
+- **Editor** — edit and save files in place, with syntax highlighting and line
+  numbers.
+- **Source Control** — review changes, read diffs, stage files, hunks or lines,
+  and commit.
+
+Version 1.0.0 (macOS and Linux). The Source Control view is split into
 **Repositories**, **Changes** and **Graph** sections like modern editors.
 Reading status and diffs, inline and side-by-side diff views with line wrapping
 and an adjustable split, per-file stage/discard hover actions, file/hunk/line
 staging, unstaging, discarding, committing with hooks, browsing commit history,
 fetch / pull / push, an Explorer with editor tabs, in-place file editing and
-syntax highlighting are implemented. Branch management, stashes and conflict
-resolution are planned for later releases; file history/blame is not implemented
-yet.
-
-## Why not lazygit?
-
-- **It is a Source Control view, not a git client.** lazygit is built around
-  panels for branches, stashes and rebases; ongit covers the editor
-  workflow — changes, diffs, staging, commits. Reach for lazygit when you need
-  the rest.
-- **Diffs are the main surface.** Changes are read per file, inline or
-  side-by-side, with an overview ruler, so you can see the change before you
-  stage it.
-- **Stage by line, not by file.** Select lines with `v` and ongit builds a
-  minimal patch, while commit hooks, filters and credential helpers still run
-  through the `git` CLI.
-- **The working tree is one click away.** The activity bar opens an Explorer
-  with file tabs, an editor and syntax highlighting, so a small fix does not
-  need another program.
+syntax highlighting are implemented. Branch management, stashes, rebases and
+conflict resolution are not implemented, and neither are file history or blame.
 
 ## Install
 
@@ -91,6 +80,26 @@ opening a folder starts in the file tree.
 
 ### Keys
 
+**Explorer**
+
+| Key | Action |
+| --- | --- |
+| `j` / `k` | move through the file tree |
+| `g` / `G`, `Home` / `End` | first / last |
+| `enter`, `space` | open the selected file or toggle a folder |
+| `tab` | switch between the file tree / change list and the editor |
+
+**Editor**
+
+| Key | Action |
+| --- | --- |
+| `enter` | resume editing an open file |
+| `esc` | leave file editing and return to view mode |
+| `shift+arrows` | extend a text selection |
+| `ctrl+s` | save the active file |
+| `ctrl+c` | copy the selection, or force quit when there is none |
+| `tab` | switch between the file tree / change list and the editor |
+
 **Source Control and diffs**
 
 | Key | Action |
@@ -114,19 +123,6 @@ opening a folder starts in the file tree.
 | `↑` / `↓` | move between message lines while editing |
 | `esc` | leave the commit message / return to the list |
 
-**Explorer and editor**
-
-| Key | Action |
-| --- | --- |
-| `j` / `k` | move through the file tree |
-| `enter`, `space` | open the selected file or toggle a folder |
-| `enter` | resume editing an open file |
-| `esc` | leave file editing and return to view mode |
-| `shift+arrows` | extend a text selection |
-| `ctrl+s` | save the active file |
-| `tab` | switch between the file tree / change list and the editor |
-| `ctrl+c` | copy the selection (otherwise force quit) |
-
 **Global**
 
 | Key | Action |
@@ -137,6 +133,50 @@ opening a folder starts in the file tree.
 | `?` | help |
 | `q`, `Ctrl+Q` | quit, asking to save unsaved files |
 | `Ctrl+C` | copy a selection when one is active, otherwise force quit |
+
+## Explorer / file manager
+
+The activity bar on the far left switches between the working-tree Explorer and
+Source Control. It uses Nerd Font icons by default and falls back to plain
+Unicode when `icons = "unicode"` is set in the configuration. The Source Control
+icon shows the total number of staged and unstaged files as a small badge.
+
+The Explorer lists tracked and untracked files (respecting `.gitignore` in a git
+repository); click a folder to expand or collapse it and a file to open it in a
+tab. A plain directory is read from disk directly, so the same tree and editor
+work without a repository.
+
+![Working-tree Explorer and file editor](docs/screenshot-explorer.png)
+
+Diffs and files share the tab bar at the top of the editor; click a tab to
+switch and `×` to close it. Because both the Explorer and the change list use
+the same tab bar, opening a diff and opening a file feel like the same
+operation.
+
+## Editor
+
+Files opened from the Explorer are editable: they open in edit mode, `Ctrl+S`
+saves, `Esc` switches to view mode, and `Enter` returns to editing. Clicking in
+the body places the caret under the pointer and starts editing there; drag with
+the mouse or hold Shift and use the arrows to select text, then `Ctrl+C` copies
+it. Copying goes through the platform helper (`pbcopy`, `wl-copy`, `xclip` or
+`xsel`) and falls back to the OSC 52 escape sequence. Quitting with unsaved
+files asks whether to save or discard them.
+
+Open files are syntax-highlighted for Rust, Markdown, TOML, JSON, YAML, Python,
+JavaScript/TypeScript, shell scripts, C/C++ and Go, with logical line numbers in
+a gutter next to the text. Files larger than 256 KiB are shown as plain text so
+editing stays responsive, and files larger than 2 MiB are not opened.
+
+Selecting a line in a diff and pressing `Enter` opens the working-tree file at
+that line, so reviewing a change and fixing it are one step apart.
+
+## Source Control
+
+The Source Control view is split into **Repositories**, **Changes** and
+**Graph**, with the commit input at the top of Changes. It keeps the editor
+workflow in one window: review a diff, stage part of it, write a message and
+commit without switching context.
 
 ### Changes and diffs
 
@@ -154,6 +194,19 @@ be read inline or side-by-side; both layouts are rendered from the same per-file
 diff, so staging and discarding work in either one. See the key table above for
 `t`, `w`, `[` and `]`.
 
+Clicking the message box lets you type, and the commit area uses a framed
+message field that grows from one to ten lines as you type (`Alt+Enter` inserts
+a newline), with a compact `✓` / `▾` split button underneath. The field border
+turns blue while editing. ongit places the terminal's real cursor in the field
+while editing, so IME composition (including Japanese input) appears inside the
+input box. The scroll wheel moves through the list and the diff. (Terminal text
+selection usually still works with the terminal's modifier key, e.g. Option on
+macOS.)
+
+Untracked files are shown as all-added hunks. Discarding an untracked file
+moves it to the Trash instead of deleting it outright, on macOS and on Linux
+(freedesktop.org trash).
+
 ### Graph
 
 The **Graph** section shows `git log --graph` for all refs. Move through it with
@@ -170,44 +223,6 @@ the result appear in a small toast at the bottom-right (press `L` for git's full
 output). Pull and push use the current branch's configured upstream. Network
 commands never prompt: if authentication is missing they fail with git's message
 instead of freezing the terminal.
-
-### Explorer and editor
-
-The activity bar on the far left switches between the working-tree Explorer and
-Source Control. It uses Nerd Font icons by default and falls back to plain
-Unicode when `icons = "unicode"` is set in the configuration. The Source Control
-icon shows the total number of staged and unstaged files as a small badge. The
-Explorer lists tracked and untracked files (respecting `.gitignore` in a git
-repository); click a folder to expand or collapse it and a file to open it in a
-tab.
-
-![Working-tree Explorer and file editor](docs/screenshot-explorer.png)
-
-Diffs and files share the tab bar at the top of the editor; click a tab to
-switch and `×` to close. Files opened from the Explorer are editable: they open
-in edit mode, `Ctrl+S` saves, `Esc` switches to view mode, and `Enter` returns
-to editing. Clicking in the body places the caret under the pointer and starts
-editing there; drag with the mouse or hold Shift and use the arrows to select
-text, then `Ctrl+C` copies it. Copying goes through the platform helper
-(`pbcopy`, `wl-copy`, `xclip` or `xsel`) and falls back to the OSC 52 escape
-sequence. Quitting with unsaved files asks whether to save or discard them.
-Open files are syntax-highlighted for Rust, Markdown, TOML, JSON, YAML,
-Python, JavaScript/TypeScript, shell scripts, C/C++ and Go, with logical line
-numbers in a gutter next to the text. Files larger than 256 KiB are shown as
-plain text so editing stays responsive.
-
-Clicking the message box lets you type, and the commit area uses a framed
-message field that grows from one to ten lines as you type (`Alt+Enter` inserts
-a newline), with a compact `✓` / `▾` split button underneath. The field border
-turns blue while editing. ongit places the terminal's real cursor in the field
-while editing, so IME composition (including Japanese input) appears inside the
-input box. The scroll wheel moves through the list and the diff. (Terminal text
-selection usually still works with the terminal's modifier key, e.g. Option on
-macOS.)
-
-Untracked files are shown as all-added hunks. Discarding an untracked file
-moves it to the Trash instead of deleting it outright, on macOS and on Linux
-(freedesktop.org trash).
 
 ## Configuration
 
@@ -251,6 +266,12 @@ stderr; ongit then starts with defaults for that run.
 
 ## Design
 
+- **The Explorer uses `git ls-files -co --exclude-standard`**, so it shows
+  tracked and untracked files while respecting `.gitignore`; plain directories
+  are read from disk directly.
+- **File tabs hold a plain in-memory buffer.** Editing and `Ctrl+S` write the
+  file back directly; syntax highlighting is built in and does not require a
+  language server.
 - **All git operations go through the `git` CLI.** Commit hooks, filters and
   credential helpers behave exactly as they do in a terminal, and the binary
   has no C dependencies.
@@ -263,12 +284,6 @@ stderr; ongit then starts with defaults for that run.
   and feeds it to `git apply --cached`. Unstage and discard build the reverse
   patch, so unselected changes stay exactly where they were.
 - **Untracked files** are rendered as all-added hunks, as VS Code does.
-- **The Explorer uses `git ls-files -co --exclude-standard`**, so it shows
-  tracked and untracked files while respecting `.gitignore`; plain directories
-  are read from disk directly.
-- **File tabs hold a plain in-memory buffer.** Editing and `Ctrl+S` write the
-  file back directly; syntax highlighting is built in and does not require a
-  language server.
 - **Fetch, pull and push run on a worker thread** with terminal prompts and
   editors disabled, so the UI stays responsive and a missing credential fails
   fast instead of blocking the TUI.
@@ -366,9 +381,9 @@ cargo publish
 
 ### Roadmap and limitations
 
-- Branch management, stash and conflict resolution are not implemented yet.
-  Unmerged files are listed, but stage and discard refuse them until the
-  conflict is resolved outside ongit.
+- Branch management, stashes, rebases and conflict resolution are not
+  implemented. Unmerged files are listed, but stage and discard refuse them
+  until the conflict is resolved outside ongit; use `git` for those operations.
 - The Graph is read-only (no checkout, branch creation or commit actions).
   File history and blame are not implemented.
 - Expanded diff gaps cannot be collapsed again after expanding.
