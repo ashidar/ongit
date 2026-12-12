@@ -10,4 +10,5 @@ pub mod config;
 pub mod explorer;
 pub mod git;
 pub mod input;
+pub mod syntax;
 pub mod ui;

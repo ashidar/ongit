@@ -2,6 +2,16 @@
 
 use unicode_width::UnicodeWidthChar;
 
+/// One display line produced by wrapping the buffer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VisualLine {
+    pub chars: Vec<char>,
+    /// Logical (newline-separated) line this segment belongs to.
+    pub logical: usize,
+    /// Character offset inside the logical line where this segment starts.
+    pub start: usize,
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct Input {
     chars: Vec<char>,
@@ -103,11 +113,21 @@ impl Input {
     /// Wrap the buffer into visual lines of the given display width, and
     /// return the cursor position as (line, display column).
     pub fn layout(&self, width: usize) -> (Vec<Vec<char>>, (usize, usize)) {
+        let (lines, cursor) = self.layout_with_source(width);
+        (lines.into_iter().map(|line| line.chars).collect(), cursor)
+    }
+
+    /// Like [`Input::layout`], but also reports which logical line each visual
+    /// line belongs to and where it starts inside that line. The file viewer
+    /// uses this to highlight wide lines without losing colours at the wrap.
+    pub fn layout_with_source(&self, width: usize) -> (Vec<VisualLine>, (usize, usize)) {
         let width = width.max(1);
-        let mut lines: Vec<Vec<char>> = vec![Vec::new()];
+        let mut lines: Vec<VisualLine> = vec![VisualLine::default()];
         let mut column = 0usize;
         let mut cursor_position = (0usize, 0usize);
         let mut seen_cursor = false;
+        let mut logical = 0usize;
+        let mut logical_base = 0usize;
 
         for (index, ch) in self.chars.iter().enumerate() {
             let char_width = if *ch == '\n' {
@@ -117,9 +137,13 @@ impl Input {
             };
             if *ch != '\n'
                 && column + char_width > width
-                && !lines.last().is_some_and(Vec::is_empty)
+                && !lines.last().is_some_and(|line| line.chars.is_empty())
             {
-                lines.push(Vec::new());
+                lines.push(VisualLine {
+                    chars: Vec::new(),
+                    logical,
+                    start: index - logical_base,
+                });
                 column = 0;
             }
             if index == self.cursor {
@@ -127,12 +151,19 @@ impl Input {
                 seen_cursor = true;
             }
             if *ch == '\n' {
-                lines.push(Vec::new());
+                logical += 1;
+                logical_base = index + 1;
+                lines.push(VisualLine {
+                    chars: Vec::new(),
+                    logical,
+                    start: 0,
+                });
                 column = 0;
             } else {
                 lines
                     .last_mut()
                     .expect("layout always has a line")
+                    .chars
                     .push(*ch);
                 column += char_width;
             }
@@ -315,5 +346,19 @@ mod tests {
         input.set("ab");
         input.move_to_visual(20, 10, 3);
         assert_eq!(input.cursor(), 2);
+    }
+
+    #[test]
+    fn layout_with_source_maps_wrapped_segments() {
+        let mut input = Input::default();
+        input.set("abcdefgh\nxy");
+        let (lines, _) = input.layout_with_source(5);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].chars.iter().collect::<String>(), "abcde");
+        assert_eq!((lines[0].logical, lines[0].start), (0, 0));
+        assert_eq!(lines[1].chars.iter().collect::<String>(), "fgh");
+        assert_eq!((lines[1].logical, lines[1].start), (0, 5));
+        assert_eq!(lines[2].chars.iter().collect::<String>(), "xy");
+        assert_eq!((lines[2].logical, lines[2].start), (1, 0));
     }
 }

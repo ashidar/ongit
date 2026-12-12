@@ -15,9 +15,10 @@ Status: `0.5` (macOS and Linux). The Source Control view is split into
 Reading status and diffs, inline and side-by-side diff views with line wrapping
 and an adjustable split, per-file stage/discard hover actions, file/hunk/line
 staging, unstaging, discarding, committing with hooks, browsing commit history,
-fetch / pull / push, a working-tree Explorer, editor tabs, and in-place file
-editing are implemented. Branch management, stashes and conflict resolution are
-planned for later releases; file history/blame is not implemented yet.
+fetch / pull / push, a working-tree Explorer, editor tabs, in-place file editing
+and syntax highlighting are implemented. Branch management, stashes and conflict
+resolution are planned for later releases; file history/blame is not implemented
+yet.
 
 ## Why not lazygit?
 
@@ -141,7 +142,9 @@ the top of the editor; click a tab to switch and `×` to close. Files opened fro
 the Explorer are editable: they open in edit mode, `Ctrl+S` saves, `Esc`
 switches to view mode, and `Enter` returns to editing. Clicking in the body
 places the caret under the pointer and starts editing there. Quitting with
-unsaved files asks whether to save them before exiting.
+unsaved files asks whether to save them before exiting. Open files are
+syntax-highlighted for Rust, Markdown, TOML, JSON, YAML, Python,
+JavaScript/TypeScript, shell scripts, C/C++ and Go.
 
 Clicking the message box lets
 you type, and the commit area uses a framed message field that grows from one

@@ -1,9 +1,10 @@
 //! Colour palettes. The default is a dark editor palette; `theme = "terminal"`
 //! falls back to the terminal's own 16 colours.
 
-use ratatui::style::Color;
+use ratatui::style::{Color, Modifier, Style};
 
 use crate::config::ThemeKind;
+use crate::syntax::TokenKind;
 
 #[derive(Debug, Clone)]
 pub struct Theme {
@@ -35,6 +36,17 @@ pub struct Theme {
     pub badge_renamed: Color,
     pub badge_untracked: Color,
     pub badge_conflict: Color,
+    pub syntax_keyword: Color,
+    pub syntax_type: Color,
+    pub syntax_function: Color,
+    pub syntax_string: Color,
+    pub syntax_number: Color,
+    pub syntax_comment: Color,
+    pub syntax_constant: Color,
+    pub syntax_property: Color,
+    pub syntax_heading: Color,
+    pub syntax_link: Color,
+    pub syntax_code: Color,
 }
 
 impl Theme {
@@ -75,6 +87,17 @@ impl Theme {
             badge_renamed: Color::Rgb(115, 201, 145),
             badge_untracked: Color::Rgb(115, 201, 145),
             badge_conflict: Color::Rgb(228, 103, 107),
+            syntax_keyword: Color::Rgb(86, 156, 214),
+            syntax_type: Color::Rgb(78, 201, 176),
+            syntax_function: Color::Rgb(220, 220, 170),
+            syntax_string: Color::Rgb(206, 145, 120),
+            syntax_number: Color::Rgb(181, 206, 168),
+            syntax_comment: Color::Rgb(106, 153, 85),
+            syntax_constant: Color::Rgb(79, 193, 255),
+            syntax_property: Color::Rgb(156, 220, 254),
+            syntax_heading: Color::Rgb(86, 156, 214),
+            syntax_link: Color::Rgb(89, 161, 212),
+            syntax_code: Color::Rgb(215, 186, 125),
         }
     }
 
@@ -108,6 +131,17 @@ impl Theme {
             badge_renamed: Color::Cyan,
             badge_untracked: Color::Green,
             badge_conflict: Color::Red,
+            syntax_keyword: Color::Magenta,
+            syntax_type: Color::Cyan,
+            syntax_function: Color::Yellow,
+            syntax_string: Color::Green,
+            syntax_number: Color::LightGreen,
+            syntax_comment: Color::DarkGray,
+            syntax_constant: Color::LightCyan,
+            syntax_property: Color::Cyan,
+            syntax_heading: Color::LightBlue,
+            syntax_link: Color::Blue,
+            syntax_code: Color::LightYellow,
         }
     }
 
@@ -120,6 +154,31 @@ impl Theme {
             'U' => self.badge_conflict,
             '?' => self.badge_untracked,
             _ => self.text,
+        }
+    }
+
+    /// Style for a highlighted source token.
+    pub fn token(&self, kind: TokenKind) -> Style {
+        match kind {
+            TokenKind::Plain => Style::default().fg(self.text),
+            TokenKind::Keyword => Style::default().fg(self.syntax_keyword),
+            TokenKind::Type => Style::default().fg(self.syntax_type),
+            TokenKind::Function => Style::default().fg(self.syntax_function),
+            TokenKind::String => Style::default().fg(self.syntax_string),
+            TokenKind::Number => Style::default().fg(self.syntax_number),
+            TokenKind::Comment => Style::default().fg(self.syntax_comment),
+            TokenKind::Constant => Style::default().fg(self.syntax_constant),
+            TokenKind::Property => Style::default().fg(self.syntax_property),
+            TokenKind::Heading => Style::default()
+                .fg(self.syntax_heading)
+                .add_modifier(Modifier::BOLD),
+            TokenKind::Emphasis => Style::default()
+                .fg(self.text)
+                .add_modifier(Modifier::ITALIC),
+            TokenKind::Link => Style::default()
+                .fg(self.syntax_link)
+                .add_modifier(Modifier::UNDERLINED),
+            TokenKind::Code => Style::default().fg(self.syntax_code),
         }
     }
 }
