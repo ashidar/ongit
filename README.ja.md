@@ -10,11 +10,12 @@ ongit は日常の git 作業のための TUI です。ステージ済み／未�
 差分を読み、ファイル・ハンク・行単位でステージし、キーボードから離れずにコミットできます。
 コマンド名は `og` です。
 
-Status: `0.4`（macOS と Linux）。Source Control ビューは最近のエディタと同じく
+Status: `0.5`（macOS と Linux）。Source Control ビューは最近のエディタと同じく
 **Repositories**、**Changes**、**Graph** のセクションに分かれています。ステータスと差分の
 表示、折り返しと左右分割の調整ができるインライン／サイドバイサイドの差分表示、
-ファイル／ハンク／行単位のステージ、アンステージ、破棄、フック付きのコミット、
-コミット履歴の閲覧、fetch / pull / push は実装済みです。ブランチ管理、スタッシュ、
+ホバーで表示されるファイル単位のステージ／破棄アイコン、ファイル／ハンク／行単位の
+ステージ、アンステージ、破棄、フック付きのコミット、コミット履歴の閲覧、
+fetch / pull / push は実装済みです。ブランチ管理、スタッシュ、
 コンフリクト解決は今後のリリースで対応予定です。ファイル履歴／blame はまだ実装されて
 いません。
 
@@ -208,14 +209,14 @@ cargo run -- .
 ongit はセマンティックバージョニングを使います。Homebrew のバージョンは Git タグから、
 バイナリは `Cargo.toml` のバージョンを報告するので、両方を一緒に更新してください:
 
-1. `Cargo.toml` で `version = "0.4.0"` を設定する。
+1. `Cargo.toml` で `version = "0.5.0"` を設定する。
 2. `cargo check` を実行して、`Cargo.lock` に新しいバージョンを反映させる。
 3. コミットしてタグを付ける:
 
 ```sh
 git add Cargo.toml Cargo.lock
-git commit -m "release: v0.4.0"
-git tag v0.4.0
+git commit -m "release: v0.5.0"
+git tag v0.5.0
 git push origin main --tags
 ```
 

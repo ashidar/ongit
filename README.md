@@ -10,13 +10,14 @@ ongit is a TUI for everyday git work: see staged and unstaged changes, read
 diffs, stage files, hunks or individual lines, and commit — without leaving the
 keyboard. The command is `og`.
 
-Status: `0.4` (macOS and Linux). The Source Control view is split into
+Status: `0.5` (macOS and Linux). The Source Control view is split into
 **Repositories**, **Changes** and **Graph** sections like modern editors.
 Reading status and diffs, inline and side-by-side diff views with line wrapping
-and an adjustable split, file/hunk/line staging, unstaging, discarding,
-committing with hooks, browsing commit history, and fetch / pull / push are
-implemented. Branch management, stashes and conflict resolution are planned for
-later releases; file history/blame is not implemented yet.
+and an adjustable split, per-file stage/discard hover actions, file/hunk/line
+staging, unstaging, discarding, committing with hooks, browsing commit history,
+and fetch / pull / push are implemented. Branch management, stashes and
+conflict resolution are planned for later releases; file history/blame is not
+implemented yet.
 
 ## Why not lazygit?
 
@@ -220,14 +221,14 @@ across every file.
 ongit uses semantic versioning. The Homebrew version comes from the Git
 tag, while the binary reports `Cargo.toml`'s version, so bump both together:
 
-1. Set `version = "0.4.0"` in `Cargo.toml`.
+1. Set `version = "0.5.0"` in `Cargo.toml`.
 2. Run `cargo check` so `Cargo.lock` picks up the new version.
 3. Commit and tag:
 
 ```sh
 git add Cargo.toml Cargo.lock
-git commit -m "release: v0.4.0"
-git tag v0.4.0
+git commit -m "release: v0.5.0"
+git tag v0.5.0
 git push origin main --tags
 ```
 
