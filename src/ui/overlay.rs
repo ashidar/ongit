@@ -19,6 +19,8 @@ og — keys
   space              stage / unstage file, hunk or selected lines
   v                  select a line range in the diff (space to apply)
   t                  toggle inline / side-by-side diff
+  w                  toggle line wrapping
+  [ / ]              adjust the side-by-side split
   d                  discard working tree changes (asks first)
   D                  discard all working tree changes
   s / u              stage all / unstage all
@@ -49,7 +51,8 @@ mouse
   click the message  place the cursor in the commit message
   click ✓            commit
   scroll wheel       move through the list / diff
-  drag the divider   resize the sidebar / diff split
+  drag the divider   resize the sidebar
+  drag the │         resize the side-by-side split
 ";
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {

@@ -9,7 +9,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::{App, DiffRow, Focus};
 use crate::config::DiffMode;
@@ -133,6 +133,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let width = (content.width as usize)
         .saturating_sub(overview_width)
         .max(1);
+    app.diff_width = width;
     let gaps = diff_gaps(diff);
     let action = if app
         .current()
@@ -159,10 +160,23 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 
     let (hunk_rows, line_rows, mode_row) = index_rows(app, diff);
     let hover_action = app.hover_line_action;
+    let wrap = app.config.wrap;
+    let split = app.config.side_by_side_split;
+    let divider_highlight = app.hover_diff_divider || app.resizing_diff;
+    if side_by_side {
+        let left_width = side_by_side::left_pane_width(width, split, number_width(diff));
+        app.hits.diff_divider = Rect {
+            x: content.x + left_width as u16,
+            y: content.y,
+            width: 1,
+            height: content.height,
+        };
+    }
     let mut rendered = if side_by_side {
         side_by_side::build(
             diff,
             width,
+            split,
             action,
             &theme,
             &hunk_rows,
@@ -173,6 +187,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
             staged,
             can_stage_line,
             hover_action,
+            wrap,
+            divider_highlight,
         )
     } else {
         inline_rows(
@@ -187,6 +203,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
             &gaps,
             staged,
             can_stage_line,
+            wrap,
         )
     };
 
@@ -329,6 +346,7 @@ fn inline_rows(
     gaps: &[(usize, usize, usize)],
     staged: bool,
     can_stage_line: bool,
+    wrap: bool,
 ) -> Vec<RenderedRow> {
     let number_width = number_width(diff);
     let mut rows = Vec::new();
@@ -375,18 +393,24 @@ fn inline_rows(
             let diff_row = line_rows[hunk_index][line_index];
             let glyph = gutter_glyph(line.kind, staged, can_stage_line);
             let hovered = app.hover_line_action == Some(diff_row);
-            rows.push(RenderedRow {
-                line: diff_line(line, width, number_width, theme, glyph, hovered),
-                hunk: None,
-                diff: vec![diff_row],
-                hits: vec![(0, width, diff_row)],
-                actions: if glyph.is_some() {
-                    vec![(0, 2, diff_row)]
-                } else {
-                    Vec::new()
-                },
-                gap: None,
-            });
+            for (segment, rendered_line) in
+                diff_line(line, width, number_width, theme, glyph, hovered, wrap)
+                    .into_iter()
+                    .enumerate()
+            {
+                rows.push(RenderedRow {
+                    line: rendered_line,
+                    hunk: None,
+                    diff: vec![diff_row],
+                    hits: vec![(0, width, diff_row)],
+                    actions: if segment == 0 && glyph.is_some() {
+                        vec![(0, 2, diff_row)]
+                    } else {
+                        Vec::new()
+                    },
+                    gap: None,
+                });
+            }
         }
     }
 
@@ -719,6 +743,7 @@ pub(crate) fn hunk_line(hunk: &Hunk, width: usize, action: &str, theme: &Theme) 
     .style(Style::default().bg(theme.hunk_bg))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn diff_line(
     line: &DiffLine,
     width: usize,
@@ -726,16 +751,24 @@ fn diff_line(
     theme: &Theme,
     glyph: Option<char>,
     hovered: bool,
-) -> Line<'static> {
+    wrap: bool,
+) -> Vec<Line<'static>> {
     if line.kind == LineKind::Note {
-        let mut spans = vec![Span::styled(
-            format!("{}{}", " ".repeat(number_width * 2 + 4), line.text),
-            Style::default()
-                .fg(theme.dim)
-                .add_modifier(Modifier::ITALIC),
-        )];
-        pad_spans(&mut spans, width, Style::default());
-        return Line::from(spans);
+        let prefix = " ".repeat(number_width * 2 + 4);
+        let text_width = width.saturating_sub(prefix.len()).max(1);
+        return wrap_text(&line.text, text_width, wrap)
+            .into_iter()
+            .map(|chunk| {
+                let mut spans = vec![Span::styled(
+                    format!("{prefix}{chunk}"),
+                    Style::default()
+                        .fg(theme.dim)
+                        .add_modifier(Modifier::ITALIC),
+                )];
+                pad_spans(&mut spans, width, Style::default());
+                Line::from(spans)
+            })
+            .collect();
     }
 
     let old = line.old_no.map(|no| no.to_string()).unwrap_or_default();
@@ -745,21 +778,66 @@ fn diff_line(
         LineKind::Del => ('-', theme.removed_fg, theme.removed_bg),
         _ => (' ', theme.text, theme.editor_bg),
     };
-
+    let prefix_width = number_width * 2 + 6;
+    let text_width = width.saturating_sub(prefix_width).max(1);
     let text = expand_tabs(&line.text);
-    let mut spans = vec![action_span(glyph, hovered, theme, theme.gutter_bg)];
-    spans.push(Span::styled(
-        format!("{old:>number_width$} {new:>number_width$} "),
-        Style::default().fg(theme.dim).bg(theme.gutter_bg),
-    ));
-    spans.push(Span::styled(
-        format!("{sign} "),
-        Style::default().fg(foreground),
-    ));
-    spans.push(Span::styled(text, Style::default().fg(theme.text)));
-    pad_spans(&mut spans, width, Style::default());
 
-    Line::from(spans).style(Style::default().bg(background))
+    wrap_text(&text, text_width, wrap)
+        .into_iter()
+        .enumerate()
+        .map(|(segment, chunk)| {
+            let mut spans = if segment == 0 {
+                vec![
+                    action_span(glyph, hovered, theme, theme.gutter_bg),
+                    Span::styled(
+                        format!("{old:>number_width$} {new:>number_width$} "),
+                        Style::default().fg(theme.dim).bg(theme.gutter_bg),
+                    ),
+                    Span::styled(format!("{sign} "), Style::default().fg(foreground)),
+                ]
+            } else {
+                vec![
+                    Span::styled("  ", Style::default().bg(theme.gutter_bg)),
+                    Span::styled(
+                        " ".repeat(number_width * 2 + 2),
+                        Style::default().bg(theme.gutter_bg),
+                    ),
+                    Span::styled("  ", Style::default().fg(foreground)),
+                ]
+            };
+            spans.push(Span::styled(chunk, Style::default().fg(theme.text)));
+            pad_spans(&mut spans, width, Style::default());
+            Line::from(spans).style(Style::default().bg(background))
+        })
+        .collect()
+}
+
+/// Split text into display-width-sized chunks without breaking wide characters.
+/// With wrapping disabled the text is returned unchanged so the renderer clips it.
+pub(crate) fn wrap_text(text: &str, width: usize, wrap: bool) -> Vec<String> {
+    if !wrap || width == 0 || UnicodeWidthStr::width(text) <= width {
+        return vec![text.to_string()];
+    }
+
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    let mut used = 0usize;
+    for ch in text.chars() {
+        let char_width = UnicodeWidthChar::width(ch).unwrap_or(0);
+        if used + char_width > width && !current.is_empty() {
+            chunks.push(std::mem::take(&mut current));
+            used = 0;
+        }
+        current.push(ch);
+        used += char_width;
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    if chunks.is_empty() {
+        chunks.push(String::new());
+    }
+    chunks
 }
 
 pub(crate) fn action_span(
@@ -930,4 +1008,47 @@ pub(crate) fn expand_tabs(text: &str) -> String {
 
 fn clamp_u16(value: usize) -> u16 {
     value.min(u16::MAX as usize) as u16
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ThemeKind;
+
+    fn text(line: &Line<'static>) -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    }
+
+    #[test]
+    fn wraps_text_at_display_width() {
+        assert_eq!(wrap_text("abcdefghij", 4, true), vec!["abcd", "efgh", "ij"]);
+        assert_eq!(wrap_text("あいうえお", 4, true), vec!["あい", "うえ", "お"]);
+        assert_eq!(wrap_text("abcdefghij", 4, false), vec!["abcdefghij"]);
+    }
+
+    #[test]
+    fn wraps_inline_diff_lines_with_aligned_continuations() {
+        let theme = Theme::for_kind(ThemeKind::Dark);
+        let line = DiffLine {
+            kind: LineKind::Add,
+            text: "abcdefghijklmnopqrstuvwxyz".to_string(),
+            old_no: None,
+            new_no: Some(1),
+        };
+
+        let segments = diff_line(&line, 30, 3, &theme, Some('+'), false, true);
+        assert_eq!(segments.len(), 2);
+        assert!(text(&segments[0]).contains("abcdefghijklmnopqr"));
+        assert!(text(&segments[1]).contains("stuvwxyz"));
+        // Continuation rows leave the line number gutter blank but keep the
+        // text aligned with the first visual row.
+        assert!(!text(&segments[1]).contains("  1 "));
+        assert_eq!(UnicodeWidthStr::width(text(&segments[0]).as_str()), 30);
+
+        let unwrapped = diff_line(&line, 30, 3, &theme, Some('+'), false, false);
+        assert_eq!(unwrapped.len(), 1);
+    }
 }

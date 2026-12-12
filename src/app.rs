@@ -24,6 +24,7 @@ use crate::git::patch::{self, Direction, HunkSelection};
 use crate::git::status::{self, Change, Status};
 use crate::input::Input;
 use crate::ui;
+use crate::ui::side_by_side::{MAX_SPLIT, MIN_SPLIT};
 use crate::ui::theme::Theme;
 
 /// Which list a change belongs to.
@@ -169,6 +170,7 @@ pub struct HitAreas {
     pub list: Rect,
     pub rows: Vec<(Rect, usize)>,
     pub diff: Rect,
+    pub diff_divider: Rect,
     pub hunks: Vec<(Rect, usize)>,
     pub hunk_actions: Vec<(Rect, usize)>,
     pub diff_lines: Vec<(Rect, usize)>,
@@ -212,6 +214,7 @@ pub struct App {
     pub diff_anchor: Option<usize>,
     pub diff_offset: usize,
     pub diff_view_height: usize,
+    pub diff_width: usize,
     pub list_offset: usize,
     pub list_view_height: usize,
     pub overlay: Option<Overlay>,
@@ -231,6 +234,8 @@ pub struct App {
     pub terminal_width: u16,
     pub hover_divider: bool,
     pub resizing_sidebar: bool,
+    pub hover_diff_divider: bool,
+    pub resizing_diff: bool,
     pub hover_graph: Option<usize>,
     pub graph: Graph,
     pub graph_cursor: usize,
@@ -288,6 +293,7 @@ impl App {
             diff_anchor: None,
             diff_offset: 0,
             diff_view_height: 0,
+            diff_width: 0,
             list_offset: 0,
             list_view_height: 0,
             overlay: None,
@@ -307,6 +313,8 @@ impl App {
             terminal_width: 0,
             hover_divider: false,
             resizing_sidebar: false,
+            hover_diff_divider: false,
+            resizing_diff: false,
             hover_graph: None,
             graph_offset: 0,
             graph_view_height: 0,
@@ -496,6 +504,7 @@ impl App {
         self.hover_gap = None;
         self.hover_graph = None;
         self.hover_divider = false;
+        self.hover_diff_divider = false;
         self.hover_menu = None;
         self.hover_title = None;
         self.hover_commit = None;
@@ -618,6 +627,9 @@ impl App {
             KeyCode::Char('A') => self.begin_commit(true),
             KeyCode::Char('v') => self.toggle_diff_selection(),
             KeyCode::Char('t') => self.toggle_diff_view(),
+            KeyCode::Char('w') => self.toggle_wrap(),
+            KeyCode::Char('[') => self.adjust_diff_split(-5),
+            KeyCode::Char(']') => self.adjust_diff_split(5),
             KeyCode::Esc => {
                 if self.focus == Focus::Graph {
                     self.focus = Focus::Changes;
@@ -830,6 +842,44 @@ impl App {
         self.diff_anchor = None;
         self.focus = Focus::Diff;
         self.persist_config();
+    }
+
+    fn toggle_wrap(&mut self) {
+        self.config.wrap = !self.config.wrap;
+        self.diff_offset = 0;
+        self.persist_config();
+        self.set_info(
+            if self.config.wrap {
+                "Line wrapping on"
+            } else {
+                "Line wrapping off"
+            }
+            .to_string(),
+        );
+    }
+
+    fn adjust_diff_split(&mut self, delta: i16) {
+        let next = (self.config.side_by_side_split as i16 + delta)
+            .clamp(MIN_SPLIT as i16, MAX_SPLIT as i16) as u16;
+        if next != self.config.side_by_side_split {
+            self.config.side_by_side_split = next;
+            self.persist_config();
+        }
+    }
+
+    /// Convert a horizontal terminal column into a left-pane percentage for the
+    /// side-by-side diff.
+    fn resize_diff_split(&mut self, column: u16) {
+        let available = self.diff_width.saturating_sub(1);
+        if available == 0 {
+            return;
+        }
+        let left = (column as usize)
+            .saturating_sub(self.hits.diff.x as usize)
+            .clamp(1, available);
+        let percent = ((left * 100 + available / 2) / available)
+            .clamp(usize::from(MIN_SPLIT), usize::from(MAX_SPLIT)) as u16;
+        self.config.side_by_side_split = percent;
     }
 
     fn toggle_diff_selection(&mut self) {
@@ -1223,14 +1273,25 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 if self.hits.sidebar_divider.contains(position) {
                     self.resizing_sidebar = true;
+                    self.resizing_diff = false;
                     self.sidebar_width = Some(self.hits.sidebar_divider.x);
                     return;
                 }
+                if self.hits.diff_divider.contains(position) {
+                    self.resizing_sidebar = false;
+                    self.resizing_diff = true;
+                    self.hover_diff_divider = true;
+                    return;
+                }
                 self.resizing_sidebar = false;
+                self.resizing_diff = false;
                 self.on_click(mouse.column, mouse.row);
             }
             MouseEventKind::Drag(MouseButton::Left) => {
-                if self.resizing_sidebar {
+                if self.resizing_diff {
+                    self.resize_diff_split(mouse.column);
+                    self.hover_diff_divider = true;
+                } else if self.resizing_sidebar {
                     let max = self.terminal_width.saturating_sub(30).clamp(24, 60);
                     let width = mouse.column.clamp(24, max);
                     self.sidebar_width = Some(width);
@@ -1240,6 +1301,10 @@ impl App {
             MouseEventKind::Up(MouseButton::Left) => {
                 if self.resizing_sidebar {
                     self.resizing_sidebar = false;
+                    self.persist_config();
+                }
+                if self.resizing_diff {
+                    self.resizing_diff = false;
                     self.persist_config();
                 }
             }
@@ -1343,6 +1408,7 @@ impl App {
             .find(|(rect, _, _)| rect.contains(position))
             .map(|(_, _, line)| *line);
         self.hover_divider = self.hits.sidebar_divider.contains(position);
+        self.hover_diff_divider = self.hits.diff_divider.contains(position);
         self.hover_graph = self
             .hits
             .graph_rows

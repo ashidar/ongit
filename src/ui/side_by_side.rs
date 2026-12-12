@@ -8,6 +8,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use crate::git::diff::{DiffLine, FileDiff, LineKind};
 use crate::ui::diff::{
     RenderedRow, action_span, expand_tabs, gap_row, gutter_glyph, hunk_line, number_width,
+    wrap_text,
 };
 use crate::ui::pad_spans;
 use crate::ui::theme::Theme;
@@ -18,10 +19,27 @@ enum Side {
     Right,
 }
 
+pub(crate) const MIN_SPLIT: u16 = 10;
+pub(crate) const MAX_SPLIT: u16 = 90;
+
+/// Width of the left pane for the given total width and left-pane percentage.
+/// Both panes keep enough room for the gutter and at least one text column.
+pub(crate) fn left_pane_width(width: usize, split: u16, number_width: usize) -> usize {
+    let available = width.saturating_sub(1);
+    if available == 0 {
+        return 0;
+    }
+    let percent = usize::from(split.clamp(MIN_SPLIT, MAX_SPLIT));
+    let min_pane = (number_width + 6).min(available / 2).max(1);
+    let max_pane = available.saturating_sub(min_pane).max(min_pane);
+    (available * percent / 100).clamp(min_pane, max_pane)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build(
     diff: &FileDiff,
     width: usize,
+    split: u16,
     action: &str,
     theme: &Theme,
     hunk_rows: &[usize],
@@ -32,11 +50,13 @@ pub(crate) fn build(
     staged: bool,
     can_stage_line: bool,
     hover: Option<usize>,
+    wrap: bool,
+    divider_highlight: bool,
 ) -> Vec<RenderedRow> {
     let mut rows = Vec::new();
     let mut gap_index = 0usize;
     let number_width = number_width(diff);
-    let left_width = width.saturating_sub(1) / 2;
+    let left_width = left_pane_width(width, split, number_width);
     let right_width = width.saturating_sub(1 + left_width);
 
     if let (Some(mode), Some(row)) = (&diff.mode_change, mode_row) {
@@ -75,7 +95,7 @@ pub(crate) fn build(
         while index < lines.len() {
             match lines[index].kind {
                 LineKind::Context => {
-                    rows.push(pair(
+                    rows.extend(pair(
                         hunk_index,
                         lines,
                         Some(index),
@@ -88,6 +108,8 @@ pub(crate) fn build(
                         staged,
                         can_stage_line,
                         hover,
+                        wrap,
+                        divider_highlight,
                     ));
                     index += 1;
                 }
@@ -110,7 +132,7 @@ pub(crate) fn build(
                         index += 1;
                     }
                     for position in 0..deletions.len().max(additions.len()) {
-                        rows.push(pair(
+                        rows.extend(pair(
                             hunk_index,
                             lines,
                             deletions.get(position).copied(),
@@ -123,6 +145,8 @@ pub(crate) fn build(
                             staged,
                             can_stage_line,
                             hover,
+                            wrap,
+                            divider_highlight,
                         ));
                     }
                     for note in notes {
@@ -157,14 +181,16 @@ fn pair(
     staged: bool,
     can_stage_line: bool,
     hover: Option<usize>,
-) -> RenderedRow {
+    wrap: bool,
+    divider_highlight: bool,
+) -> Vec<RenderedRow> {
     let left_row = left.map(|index| line_rows[hunk][index]);
     let right_row = right.map(|index| line_rows[hunk][index]);
     let left_glyph = left.and_then(|index| gutter_glyph(lines[index].kind, staged, can_stage_line));
     let right_glyph =
         right.and_then(|index| gutter_glyph(lines[index].kind, staged, can_stage_line));
 
-    let mut spans = cell(
+    let left_cells = cell(
         left.map(|index| &lines[index]),
         Side::Left,
         left_width,
@@ -172,12 +198,9 @@ fn pair(
         theme,
         left_glyph,
         left_row.is_some() && left_row == hover,
+        wrap,
     );
-    spans.push(Span::styled(
-        "│",
-        Style::default().fg(theme.panel_border).bg(theme.editor_bg),
-    ));
-    spans.extend(cell(
+    let right_cells = cell(
         right.map(|index| &lines[index]),
         Side::Right,
         right_width,
@@ -185,7 +208,8 @@ fn pair(
         theme,
         right_glyph,
         right_row.is_some() && right_row == hover,
-    ));
+        wrap,
+    );
 
     let mut diff = Vec::new();
     if let Some(row) = left_row {
@@ -221,14 +245,51 @@ fn pair(
         actions.push((left_width + 1, 2, row));
     }
 
-    RenderedRow {
-        line: Line::from(spans),
-        hunk: None,
-        diff,
-        hits,
-        actions,
-        gap: None,
-    }
+    let visual_rows = left_cells.len().max(right_cells.len());
+    (0..visual_rows)
+        .map(|segment| {
+            let mut spans = left_cells
+                .get(segment)
+                .cloned()
+                .unwrap_or_else(|| blank_cell(left_width, theme));
+            spans.push(Span::styled(
+                "│",
+                Style::default()
+                    .fg(if divider_highlight {
+                        theme.accent
+                    } else {
+                        theme.panel_border
+                    })
+                    .bg(theme.editor_bg),
+            ));
+            spans.extend(
+                right_cells
+                    .get(segment)
+                    .cloned()
+                    .unwrap_or_else(|| blank_cell(right_width, theme)),
+            );
+
+            RenderedRow {
+                line: Line::from(spans),
+                hunk: None,
+                diff: diff.clone(),
+                hits: hits.clone(),
+                actions: if segment == 0 {
+                    actions.clone()
+                } else {
+                    Vec::new()
+                },
+                gap: None,
+            }
+        })
+        .collect()
+}
+
+fn blank_cell(width: usize, theme: &Theme) -> Vec<Span<'static>> {
+    vec![Span::styled(
+        " ".repeat(width),
+        Style::default().bg(theme.editor_bg),
+    )]
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -240,7 +301,8 @@ fn cell(
     theme: &Theme,
     glyph: Option<char>,
     hovered: bool,
-) -> Vec<Span<'static>> {
+    wrap: bool,
+) -> Vec<Vec<Span<'static>>> {
     let kind = line.map(|line| line.kind);
     let (background, foreground) = match (kind, side) {
         (Some(LineKind::Del), Side::Left) => (theme.removed_bg, theme.removed_fg),
@@ -260,30 +322,55 @@ fn cell(
 
     let number_text = number.map(|number| number.to_string()).unwrap_or_default();
     let prefix_width = number_width + 5;
-    let text_width = width.saturating_sub(prefix_width);
+    let text_width = width.saturating_sub(prefix_width).max(1);
     let text = line.map(|line| expand_tabs(&line.text)).unwrap_or_default();
-    let text = truncate(&text, text_width);
-    let used = prefix_width + UnicodeWidthStr::width(text.as_str());
 
-    let mut spans = vec![action_span(glyph, hovered, theme, theme.gutter_bg)];
-    spans.push(Span::styled(
-        format!("{number_text:>number_width$} "),
-        Style::default().fg(theme.dim).bg(theme.gutter_bg),
-    ));
-    spans.extend([
-        Span::styled(
-            format!("{sign} "),
-            Style::default().fg(foreground).bg(background),
-        ),
-        Span::styled(text, Style::default().fg(foreground).bg(background)),
-    ]);
-    if used < width {
-        spans.push(Span::styled(
-            " ".repeat(width - used),
-            Style::default().bg(background),
-        ));
-    }
-    spans
+    let chunks = if wrap {
+        wrap_text(&text, text_width, true)
+    } else {
+        vec![truncate(&text, text_width)]
+    };
+
+    chunks
+        .into_iter()
+        .enumerate()
+        .map(|(segment, chunk)| {
+            let mut spans = if segment == 0 {
+                vec![
+                    action_span(glyph, hovered, theme, theme.gutter_bg),
+                    Span::styled(
+                        format!("{number_text:>number_width$} "),
+                        Style::default().fg(theme.dim).bg(theme.gutter_bg),
+                    ),
+                    Span::styled(
+                        format!("{sign} "),
+                        Style::default().fg(foreground).bg(background),
+                    ),
+                ]
+            } else {
+                vec![
+                    Span::styled("  ", Style::default().bg(theme.gutter_bg)),
+                    Span::styled(
+                        " ".repeat(number_width + 1),
+                        Style::default().bg(theme.gutter_bg),
+                    ),
+                    Span::styled("  ", Style::default().fg(foreground).bg(background)),
+                ]
+            };
+            let used = prefix_width + UnicodeWidthStr::width(chunk.as_str());
+            spans.push(Span::styled(
+                chunk,
+                Style::default().fg(foreground).bg(background),
+            ));
+            if used < width {
+                spans.push(Span::styled(
+                    " ".repeat(width - used),
+                    Style::default().bg(background),
+                ));
+            }
+            spans
+        })
+        .collect()
 }
 
 fn note_row(text: &str, width: usize, diff_row: usize, theme: &Theme) -> RenderedRow {
@@ -369,6 +456,7 @@ mod tests {
         let rows = build(
             &diff,
             60,
+            50,
             "Stage Hunk",
             &theme,
             &[0],
@@ -379,6 +467,8 @@ mod tests {
             false,
             true,
             None,
+            true,
+            false,
         );
 
         // header + context + 2 paired rows + context
@@ -416,6 +506,7 @@ mod tests {
         let rows = build(
             &diff,
             60,
+            50,
             "Stage Hunk",
             &theme,
             &[0],
@@ -426,6 +517,8 @@ mod tests {
             false,
             true,
             None,
+            true,
+            false,
         );
         assert_eq!(rows.len(), 3);
         assert!(row_text(&rows[1]).contains("gone"));
@@ -433,5 +526,142 @@ mod tests {
         assert!(row_text(&rows[2]).contains("b"));
         assert_eq!(rows[1].actions.len(), 2);
         assert_eq!(rows[2].actions.len(), 1);
+    }
+
+    #[test]
+    fn wraps_long_lines_in_both_columns() {
+        let diff = FileDiff {
+            path: "f".to_string(),
+            hunks: vec![Hunk {
+                old_start: 1,
+                old_count: 1,
+                new_start: 1,
+                new_count: 1,
+                section: None,
+                lines: vec![
+                    line(LineKind::Del, "abcdefghijklmnopqrstuvwxyz"),
+                    line(LineKind::Add, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+                ],
+            }],
+            ..FileDiff::default()
+        };
+        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let rows = build(
+            &diff,
+            40,
+            50,
+            "Stage Hunk",
+            &theme,
+            &[0],
+            &[vec![0, 1]],
+            None,
+            &[],
+            None,
+            false,
+            true,
+            None,
+            true,
+            false,
+        );
+
+        // header + three visual rows for the wrapped pair
+        assert_eq!(rows.len(), 4);
+        assert!(row_text(&rows[1]).contains("abcdefghijk"));
+        assert!(row_text(&rows[1]).contains("ABCDEFGHIJKL"));
+        assert!(row_text(&rows[2]).contains("lmnopqrstuv"));
+        assert!(row_text(&rows[2]).contains("MNOPQRSTUVWX"));
+        assert!(row_text(&rows[3]).contains("wxyz"));
+        assert!(row_text(&rows[3]).contains("YZ"));
+        assert!(row_text(&rows[2]).contains('│'));
+        assert!(row_text(&rows[3]).contains('│'));
+        assert_eq!(rows[1].diff, vec![0, 1]);
+        assert_eq!(rows[2].diff, vec![0, 1]);
+        assert_eq!(rows[3].diff, vec![0, 1]);
+        assert_eq!(rows[1].actions.len(), 2);
+        assert!(rows[2].actions.is_empty());
+        assert!(rows[3].actions.is_empty());
+    }
+
+    #[test]
+    fn wrapping_can_be_disabled() {
+        let diff = FileDiff {
+            path: "f".to_string(),
+            hunks: vec![Hunk {
+                old_start: 1,
+                old_count: 1,
+                new_start: 1,
+                new_count: 1,
+                section: None,
+                lines: vec![
+                    line(LineKind::Del, "abcdefghijklmnopqrstuvwxyz"),
+                    line(LineKind::Add, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+                ],
+            }],
+            ..FileDiff::default()
+        };
+        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let rows = build(
+            &diff,
+            40,
+            50,
+            "Stage Hunk",
+            &theme,
+            &[0],
+            &[vec![0, 1]],
+            None,
+            &[],
+            None,
+            false,
+            true,
+            None,
+            false,
+            false,
+        );
+
+        assert_eq!(rows.len(), 2);
+        assert!(row_text(&rows[1]).contains('…'));
+    }
+
+    #[test]
+    fn split_percentage_moves_the_divider() {
+        assert_eq!(left_pane_width(40, 50, 3), 19);
+        assert_eq!(left_pane_width(40, 25, 3), 9);
+        assert_eq!(left_pane_width(40, 75, 3), 29);
+        assert_eq!(left_pane_width(40, 90, 3), 30);
+
+        let diff = FileDiff {
+            path: "f".to_string(),
+            hunks: vec![Hunk {
+                old_start: 1,
+                old_count: 1,
+                new_start: 1,
+                new_count: 1,
+                section: None,
+                lines: vec![line(LineKind::Context, "same")],
+            }],
+            ..FileDiff::default()
+        };
+        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let rows = build(
+            &diff,
+            40,
+            25,
+            "Stage Hunk",
+            &theme,
+            &[0],
+            &[vec![0]],
+            None,
+            &[],
+            None,
+            false,
+            true,
+            None,
+            true,
+            true,
+        );
+
+        let rendered = row_text(&rows[1]);
+        let (left, _) = rendered.split_once('│').expect("divider");
+        assert_eq!(UnicodeWidthStr::width(left), 9);
     }
 }

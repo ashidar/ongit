@@ -10,13 +10,13 @@ ongit is a TUI for everyday git work: see staged and unstaged changes, read
 diffs, stage files, hunks or individual lines, and commit — without leaving the
 keyboard. The command is `og`.
 
-Status: `0.3` (macOS and Linux). The Source Control view is split into
+Status: `0.4` (macOS and Linux). The Source Control view is split into
 **Repositories**, **Changes** and **Graph** sections like modern editors.
-Reading status and diffs, inline and side-by-side diff views, file/hunk/line
-staging, unstaging, discarding, committing with hooks, browsing commit history,
-and fetch / pull / push are implemented. Branch management, stashes and
-conflict resolution are planned for later releases; file history/blame is not
-implemented yet.
+Reading status and diffs, inline and side-by-side diff views with line wrapping
+and an adjustable split, file/hunk/line staging, unstaging, discarding,
+committing with hooks, browsing commit history, and fetch / pull / push are
+implemented. Branch management, stashes and conflict resolution are planned for
+later releases; file history/blame is not implemented yet.
 
 ## Why not lazygit?
 
@@ -87,6 +87,8 @@ og ~/src/app  # or a specific path
 | `space` | stage / unstage the file, hunk or selected lines |
 | `v` | start a line-range selection in the diff |
 | `t` | toggle inline / side-by-side diff |
+| `w` | toggle line wrapping |
+| `[` / `]` | adjust the side-by-side split |
 | `d` | discard working tree changes (asks first) |
 | `D` | discard all working tree changes (asks first) |
 | `s` / `u` | stage all / unstage all |
@@ -124,7 +126,9 @@ or expand it. The ⟳, ? and ☰ icons are clickable and highlight on hover.
 The layout is also mouse-aware: hovering a file highlights the row, clicking
 it shows its diff, clicking `Stage Hunk` on a hunk header stages that hunk,
 and clicking the `+` / `−` in a line's gutter stages or unstages just that
-line (in both inline and side-by-side views). Clicking the message box lets
+line (in both inline and side-by-side views). In side-by-side view, dragging
+the middle `│` divider resizes the two panes; `[` / `]` move it in steps.
+Clicking the message box lets
 you type, and the commit area uses a framed message field that grows from one
 to ten lines as you type (`Alt+Enter` inserts a newline), with a compact
 `✓` / `▾` split button underneath. The field border turns blue while editing.
@@ -147,19 +151,25 @@ refresh_debounce_ms = 300
 context_lines = 3
 theme = "dark"             # or "terminal" for the terminal's 16 colours
 diff_mode = "auto"         # auto, inline, side-by-side
+wrap = true                # wrap long diff lines in both layouts
+side_by_side_split = 50    # left pane percentage (10-90)
 sidebar_width = 36         # optional; omitted means responsive
 show_repositories = true
 show_changes = true
 show_graph = true
 ```
 
-Changing the sidebar width, the section menu or the `t` diff layout writes
-these values back to the same file, so the layout is restored on the next
-start. The file is rewritten atomically; ongit's own UI changes replace
-the file (hand-written comments are not preserved).
+Changing the sidebar width, the side-by-side split, the section menu, the `t`
+diff layout or the `w` line-wrapping setting writes these values back to the
+same file, so the layout is restored on the next start. The file is rewritten
+atomically; ongit's own UI changes replace the file (hand-written comments are
+not preserved).
 
 `diff_mode = "auto"` uses side-by-side when the diff pane is at least 70
-columns wide and inline otherwise. Pressing `t` switches at runtime.
+columns wide and inline otherwise. Pressing `t` switches at runtime. Long lines
+wrap in both layouts by default; set `wrap = false` or press `w` to clip them
+instead. In side-by-side view, drag the middle divider or press `[` / `]` to
+change the split; `side_by_side_split` stores the left pane's percentage.
 
 The configuration follows the XDG convention (`$XDG_CONFIG_HOME`), which is
 common for CLI tools on macOS as well as Linux. ongit never writes inside
@@ -209,14 +219,14 @@ across every file.
 ongit uses semantic versioning. The Homebrew version comes from the Git
 tag, while the binary reports `Cargo.toml`'s version, so bump both together:
 
-1. Set `version = "0.3.0"` in `Cargo.toml`.
+1. Set `version = "0.4.0"` in `Cargo.toml`.
 2. Run `cargo check` so `Cargo.lock` picks up the new version.
 3. Commit and tag:
 
 ```sh
 git add Cargo.toml Cargo.lock
-git commit -m "release: v0.3.0"
-git tag v0.3.0
+git commit -m "release: v0.4.0"
+git tag v0.4.0
 git push origin main --tags
 ```
 

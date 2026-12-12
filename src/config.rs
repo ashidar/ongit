@@ -21,6 +21,12 @@ pub struct Config {
     /// Diff layout: auto (side-by-side on wide terminals), inline, or
     /// side-by-side.
     pub diff_mode: DiffMode,
+    /// Wrap long diff lines instead of clipping them. Applies to both inline
+    /// and side-by-side layouts.
+    pub wrap: bool,
+    /// Percentage of the diff width used by the left pane in side-by-side
+    /// view. Clamped to 10–90 while rendering.
+    pub side_by_side_split: u16,
     /// Sidebar width in columns; `None` uses the responsive default.
     pub sidebar_width: Option<u16>,
     /// Section visibility at startup.
@@ -55,6 +61,8 @@ impl Default for Config {
             context_lines: 3,
             theme: ThemeKind::Dark,
             diff_mode: DiffMode::Auto,
+            wrap: true,
+            side_by_side_split: 50,
             sidebar_width: None,
             show_repositories: true,
             show_changes: true,
@@ -120,4 +128,17 @@ fn config_path() -> Option<PathBuf> {
             .join("ongit")
             .join("config.toml"),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_configs_enable_wrapping_by_default() {
+        let config: Config = toml::from_str("watch = false").expect("config");
+        assert!(!config.watch);
+        assert!(config.wrap);
+        assert_eq!(config.side_by_side_split, 50);
+    }
 }
