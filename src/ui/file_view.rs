@@ -62,7 +62,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         body,
     );
 
-    if app.file_editing && app.focus == Focus::Diff {
+    if app.file_editing && app.focus == Focus::Diff && app.confirm.is_none() {
         let row = cursor_row.saturating_sub(offset);
         if row < height {
             frame.set_cursor_position(Position::new(

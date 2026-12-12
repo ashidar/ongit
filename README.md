@@ -103,7 +103,8 @@ og ~/src/app  # or a specific path
 | `r` | refresh |
 | `L` | git command log |
 | `?` | help |
-| `q`, `Ctrl+C` | quit |
+| `q`, `Ctrl+Q` | quit, asking to save unsaved files |
+| `Ctrl+C` | force quit |
 
 Collapsed regions between hunks are shown as `⋯ N lines hidden` rows; click one
 to load more context around that area. A two-column overview ruler on the right
@@ -139,7 +140,8 @@ collapse it and a file to open it in a tab. Diffs and files share the tab bar at
 the top of the editor; click a tab to switch and `×` to close. Files opened from
 the Explorer are editable: they open in edit mode, `Ctrl+S` saves, `Esc`
 switches to view mode, and `Enter` returns to editing. Clicking in the body
-places the caret under the pointer and starts editing there.
+places the caret under the pointer and starts editing there. Quitting with
+unsaved files asks whether to save them before exiting.
 
 Clicking the message box lets
 you type, and the commit area uses a framed message field that grows from one

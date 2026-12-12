@@ -210,6 +210,7 @@ pub enum Confirm {
     Discard(Change),
     DiscardAll(Vec<Change>),
     StageAllAndCommit,
+    QuitUnsaved(Vec<String>),
 }
 
 impl Confirm {
@@ -232,6 +233,30 @@ impl Confirm {
             Confirm::StageAllAndCommit => {
                 "Nothing is staged.\n\nStage all changes and commit?".to_string()
             }
+            Confirm::QuitUnsaved(paths) => {
+                let mut message = if paths.len() == 1 {
+                    "1 file has unsaved changes.\n\n".to_string()
+                } else {
+                    format!("{} files have unsaved changes.\n\n", paths.len())
+                };
+                for path in paths.iter().take(8) {
+                    message.push_str(&format!("  {path}\n"));
+                }
+                if paths.len() > 8 {
+                    message.push_str(&format!("  … and {} more\n", paths.len() - 8));
+                }
+                message.push_str("\nSave before quitting?");
+                message
+            }
+        }
+    }
+
+    pub fn hint(&self) -> &'static str {
+        match self {
+            Confirm::QuitUnsaved(_) => {
+                " s / enter save & quit     d discard & quit     esc cancel "
+            }
+            _ => " y / enter to confirm     n / esc to cancel ",
         }
     }
 }
@@ -926,6 +951,59 @@ impl App {
         }
     }
 
+    /// Write every file tab with unsaved edits. Returns false if any write failed.
+    fn save_dirty_files(&mut self) -> bool {
+        let root = self.repo.root().to_path_buf();
+        let mut saved = Vec::new();
+        let mut errors = Vec::new();
+        for tab in &mut self.tabs {
+            let Some(file) = tab.file.as_mut() else {
+                continue;
+            };
+            if !file.dirty {
+                continue;
+            }
+            let text = file.input.text();
+            match std::fs::write(root.join(&file.path), &text) {
+                Ok(()) => {
+                    file.original = text;
+                    file.dirty = false;
+                    saved.push(file.path.clone());
+                }
+                Err(err) => errors.push(format!("{}: {err}", file.path)),
+            }
+        }
+        if !errors.is_empty() {
+            self.set_error(format!("save failed: {}", errors.join("; ")));
+            return false;
+        }
+        if !saved.is_empty() {
+            self.refresh();
+            self.set_info(format!("Saved {}", saved.join(", ")));
+        }
+        true
+    }
+
+    fn dirty_file_paths(&self) -> Vec<String> {
+        self.tabs
+            .iter()
+            .filter_map(|tab| {
+                let file = tab.file.as_ref()?;
+                file.dirty.then(|| file.path.clone())
+            })
+            .collect()
+    }
+
+    /// Quit directly, or ask what to do about unsaved editor tabs first.
+    fn request_quit(&mut self) {
+        let dirty = self.dirty_file_paths();
+        if dirty.is_empty() {
+            self.should_quit = true;
+        } else {
+            self.confirm = Some(Confirm::QuitUnsaved(dirty));
+        }
+    }
+
     fn handle_file_key(&mut self, key: KeyEvent) -> Result<()> {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -1020,6 +1098,10 @@ impl App {
             self.should_quit = true;
             return Ok(());
         }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('q') {
+            self.request_quit();
+            return Ok(());
+        }
 
         if self.confirm.is_some() {
             self.handle_confirm_key(key);
@@ -1092,7 +1174,7 @@ impl App {
         }
 
         match key.code {
-            KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Char('q') => self.request_quit(),
             KeyCode::Char('?') => {
                 self.overlay = Some(Overlay::Help);
                 self.overlay_offset = 0;
@@ -1219,6 +1301,25 @@ impl App {
     }
 
     fn handle_confirm_key(&mut self, key: KeyEvent) {
+        if let Some(Confirm::QuitUnsaved(_)) = &self.confirm {
+            match key.code {
+                KeyCode::Char('s') | KeyCode::Char('S') | KeyCode::Enter => {
+                    if let Some(confirm) = self.confirm.take() {
+                        self.run_confirm(confirm);
+                    }
+                }
+                KeyCode::Char('d')
+                | KeyCode::Char('D')
+                | KeyCode::Char('n')
+                | KeyCode::Char('N') => {
+                    self.confirm = None;
+                    self.should_quit = true;
+                }
+                KeyCode::Esc | KeyCode::Char('q') => self.confirm = None,
+                _ => {}
+            }
+            return;
+        }
         match key.code {
             KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
                 if let Some(confirm) = self.confirm.take() {
@@ -1264,6 +1365,11 @@ impl App {
                 }
                 self.refresh();
                 self.commit();
+            }
+            Confirm::QuitUnsaved(_) => {
+                if self.save_dirty_files() {
+                    self.should_quit = true;
+                }
             }
         }
     }
@@ -2672,4 +2778,29 @@ fn is_relevant(path: &Path, git_dir: &Path) -> bool {
     ) || relative.starts_with("refs")
         || relative.starts_with("rebase-merge")
         || relative.starts_with("rebase-apply")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quit_confirmation_lists_unsaved_files() {
+        let confirm = Confirm::QuitUnsaved(vec!["src/app.rs".into(), "README.md".into()]);
+        let message = confirm.message();
+        assert!(message.contains("2 files have unsaved changes"));
+        assert!(message.contains("src/app.rs"));
+        assert!(message.contains("README.md"));
+        assert!(message.contains("Save before quitting?"));
+        assert!(confirm.hint().contains("save & quit"));
+        assert!(confirm.hint().contains("discard & quit"));
+    }
+
+    #[test]
+    fn quit_confirmation_truncates_long_file_lists() {
+        let paths = (0..12).map(|index| format!("file{index}.rs")).collect();
+        let message = Confirm::QuitUnsaved(paths).message();
+        assert!(message.contains("12 files have unsaved changes"));
+        assert!(message.contains("… and 4 more"));
+    }
 }

@@ -138,7 +138,7 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         .collect();
     frame.render_widget(Paragraph::new(rendered), inner);
 
-    if app.editing {
+    if app.editing && app.confirm.is_none() {
         let row = cursor_row.saturating_sub(offset);
         if row < visible {
             let column = cursor_column.min(inner.width.saturating_sub(1) as usize);

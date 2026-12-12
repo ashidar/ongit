@@ -6,7 +6,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
-use crate::app::{App, Overlay};
+use crate::app::{App, Confirm, Overlay};
 use crate::ui::theme::Theme;
 
 const HELP: &str = "\
@@ -33,7 +33,8 @@ og — keys
   r                  refresh status
   L                  git command log
   ?                  this help
-  q, Ctrl+C          quit
+  q, Ctrl+Q          quit (asks to save unsaved files)
+  Ctrl+C             force quit
 
   graph
   j / k              move through commits (shows the commit)
@@ -73,7 +74,15 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = app.theme.clone();
 
     if let Some(confirm) = &app.confirm {
-        render_confirm(frame, area, confirm.message(), &theme);
+        let message = confirm.message();
+        let height = match confirm {
+            Confirm::QuitUnsaved(_) => {
+                let lines = message.lines().count() as u16;
+                ((lines + 4) * 100 / area.height.max(1)).clamp(28, 60)
+            }
+            _ => 28,
+        };
+        render_confirm(frame, area, message, confirm.hint(), height, &theme);
         return;
     }
 
@@ -121,8 +130,15 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     );
 }
 
-fn render_confirm(frame: &mut Frame, area: Rect, message: String, theme: &Theme) {
-    let area = centered(area, 60, 28);
+fn render_confirm(
+    frame: &mut Frame,
+    area: Rect,
+    message: String,
+    hint: &str,
+    percent_y: u16,
+    theme: &Theme,
+) {
+    let area = centered(area, 60, percent_y);
     frame.render_widget(Clear, area);
 
     let block = Block::bordered()
@@ -148,7 +164,7 @@ fn render_confirm(frame: &mut Frame, area: Rect, message: String, theme: &Theme)
         .collect();
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        " y / enter to confirm     n / esc to cancel ",
+        hint,
         Style::default().fg(theme.dim),
     )));
 
