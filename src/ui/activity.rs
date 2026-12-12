@@ -8,6 +8,7 @@ use ratatui::widgets::{Block, Paragraph};
 
 use crate::app::{Activity, App};
 use crate::config::IconStyle;
+use crate::ui::theme::Theme;
 
 /// Nerd Font glyphs (Font Awesome codepoints, present in every Nerd Font).
 pub const ICON_FILES_NERD: &str = "\u{f0c5}";
@@ -35,6 +36,45 @@ pub fn icon_set(style: IconStyle) -> [(Activity, &'static str); 2] {
         (Activity::Files, files_icon(style)),
         (Activity::Git, branch_icon(style)),
     ]
+}
+
+/// Badge text for the Source Control icon: hidden at zero and capped so it
+/// always fits the activity bar.
+fn badge_label(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1..=99 => Some(count.to_string()),
+        _ => Some("99+".to_string()),
+    }
+}
+
+/// Nerd Font circled-number glyphs (Material Design Icons). The circle is
+/// filled, so the digit shows the activity cell's background through it.
+fn badge_glyph(count: usize) -> Option<char> {
+    const CIRCLES: [char; 10] = [
+        '\u{f0ca0}',
+        '\u{f0ca2}',
+        '\u{f0ca4}',
+        '\u{f0ca6}',
+        '\u{f0ca8}',
+        '\u{f0caa}',
+        '\u{f0cac}',
+        '\u{f0cae}',
+        '\u{f0cb0}',
+        '\u{f0fec}',
+    ];
+    match count {
+        0 => None,
+        1..=10 => Some(CIRCLES[count - 1]),
+        _ => Some('\u{f0cb2}'),
+    }
+}
+
+fn badge_line(label: &str, theme: &Theme) -> Line<'static> {
+    Line::from(Span::styled(
+        format!(" {label} "),
+        Style::default().fg(theme.status_fg).bg(theme.accent),
+    ))
 }
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
@@ -116,6 +156,38 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
             icon_area,
         );
 
+        if activity == Activity::Git && height >= 3 {
+            let count = app.staged.len() + app.changes.len();
+            let badge_area = Rect {
+                x: area.x,
+                y: y + 2,
+                width: content_width,
+                height: 1,
+            };
+            match app.config.icons {
+                IconStyle::Nerd => {
+                    if let Some(glyph) = badge_glyph(count) {
+                        frame.render_widget(
+                            Paragraph::new(Line::from(Span::styled(
+                                glyph.to_string(),
+                                Style::default().fg(theme.accent),
+                            )))
+                            .alignment(Alignment::Center),
+                            badge_area,
+                        );
+                    }
+                }
+                IconStyle::Unicode => {
+                    if let Some(label) = badge_label(count) {
+                        frame.render_widget(
+                            Paragraph::new(badge_line(&label, &theme)).alignment(Alignment::Center),
+                            badge_area,
+                        );
+                    }
+                }
+            }
+        }
+
         match activity {
             Activity::Files => app.hits.activity_files = rect,
             Activity::Git => app.hits.activity_git = rect,
@@ -141,5 +213,34 @@ mod tests {
         for (_, icon) in icons {
             assert_eq!(unicode_width::UnicodeWidthStr::width(icon), 1);
         }
+    }
+
+    #[test]
+    fn badge_hides_at_zero_and_caps_long_counts() {
+        assert_eq!(badge_label(0), None);
+        assert_eq!(badge_label(1).as_deref(), Some("1"));
+        assert_eq!(badge_label(42).as_deref(), Some("42"));
+        assert_eq!(badge_label(99).as_deref(), Some("99"));
+        assert_eq!(badge_label(100).as_deref(), Some("99+"));
+        assert!(badge_label(999).is_some());
+    }
+
+    #[test]
+    fn nerd_badge_uses_circled_digits_and_9_plus() {
+        assert_eq!(badge_glyph(0), None);
+        assert_eq!(badge_glyph(1), Some('\u{f0ca0}'));
+        assert_eq!(badge_glyph(7), Some('\u{f0cac}'));
+        assert_eq!(badge_glyph(10), Some('\u{f0fec}'));
+        assert_eq!(badge_glyph(11), Some('\u{f0cb2}'));
+        assert_eq!(badge_glyph(120), Some('\u{f0cb2}'));
+    }
+
+    #[test]
+    fn badge_is_an_accent_pill_with_padding() {
+        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let line = badge_line("7", &theme);
+        assert_eq!(line.spans[0].content, " 7 ");
+        assert_eq!(line.spans[0].style.bg, Some(theme.accent));
+        assert_eq!(line.spans[0].style.fg, Some(theme.status_fg));
     }
 }

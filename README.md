@@ -140,17 +140,18 @@ selected line for editing.
 
 The activity bar on the far left switches between the working-tree Explorer
 and Source Control. It uses Nerd Font icons by default and falls back to plain
-Unicode when `icons = "unicode"` is set in the configuration. In the Explorer,
-click a folder to expand or collapse it and a file to open it in a tab. Diffs
-and files share the tab bar at the top of the editor; click a tab to switch and
-`×` to close. Files opened from the Explorer are editable: they open in edit
-mode, `Ctrl+S` saves, `Esc` switches to view mode, and `Enter` returns to
-editing. Clicking in the body places the caret under the pointer and starts
-editing there; drag with the mouse or hold Shift and use the arrows to select
-text, then `Ctrl+C` copies it. Copying goes through the platform helper
+Unicode when `icons = "unicode"` is set in the configuration. The Source Control
+icon shows the total number of staged and unstaged files as a small badge. In
+the Explorer, click a folder to expand or collapse it and a file to open it in
+a tab. Diffs and files share the tab bar at the top of the editor; click a tab
+to switch and `×` to close. Files opened from the Explorer are editable: they
+open in edit mode, `Ctrl+S` saves, `Esc` switches to view mode, and `Enter`
+returns to editing. Clicking in the body places the caret under the pointer and
+starts editing there; drag with the mouse or hold Shift and use the arrows to
+select text, then `Ctrl+C` copies it. Copying goes through the platform helper
 (`pbcopy`, `wl-copy`, `xclip` or `xsel`) and falls back to the OSC 52 escape
-sequence. Quitting with unsaved files asks whether to save
-them before exiting. Open files are syntax-highlighted for Rust, Markdown, TOML,
+sequence. Quitting with unsaved files asks whether to save them before exiting.
+Open files are syntax-highlighted for Rust, Markdown, TOML,
 JSON, YAML, Python, JavaScript/TypeScript, shell scripts, C/C++ and Go, with
 logical line numbers in a gutter next to the text.
 
