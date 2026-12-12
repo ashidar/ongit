@@ -1,0 +1,40 @@
+#!/usr/bin/expect -f
+# Launch og for the docs recordings and click the Source Control activity.
+#
+# run-demo.sh sets OG_BIN, DEMO and XDG_CONFIG_HOME. Set DEMO_EXPLORER=1 to
+# skip the click and stay in the Explorer (used for its screenshot).
+#
+# The click is an SGR mouse event: column 3, row 5 (1-based) puts it in the
+# second activity cell, which is Source Control. The activity bar is always
+# six columns wide and has three rows per entry.
+
+set timeout 60
+
+if {![info exists env(OG_BIN)] || ![info exists env(DEMO)]} {
+    puts stderr "demo.exp: OG_BIN and DEMO must be set by run-demo.sh"
+    exit 1
+}
+
+if {[catch {exec stty size < /dev/tty} size]} {
+    set size "40 160"
+}
+set stty_init "rows [lindex $size 0] columns [lindex $size 1]"
+
+spawn -noecho env XDG_CONFIG_HOME=$::env(XDG_CONFIG_HOME) $::env(OG_BIN) $::env(DEMO)
+
+if {![info exists env(DEMO_EXPLORER)]} {
+    # Give the recording a moment to show the Explorer first. The demo tape
+    # raises this to 6 seconds; screenshots can keep the default.
+    set delay 3500
+    if {[info exists env(DEMO_CLICK_DELAY)]} {
+        set delay $::env(DEMO_CLICK_DELAY)
+    }
+    # Schedule the click after interact starts. Sleeping before interact would
+    # hold back the spawned program's output, so the recording would miss it.
+    after $delay {
+        send -- "\033\[<0;3;5M"
+        send -- "\033\[<0;3;5m"
+    }
+}
+
+interact

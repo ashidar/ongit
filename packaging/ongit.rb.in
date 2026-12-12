@@ -1,5 +1,5 @@
 class Ongit < Formula
-  desc "Terminal UI for staging, reviewing and committing git changes"
+  desc "Terminal UI for the git Source Control workflow and file editing"
   homepage "https://github.com/@REPOSITORY@"
   url "https://github.com/@REPOSITORY@/releases/download/v@VERSION@/ongit-v@VERSION@-universal-apple-darwin.tar.gz"
   sha256 "@SHA256@"

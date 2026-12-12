@@ -859,14 +859,10 @@ fn next_non_space(chars: &[char], mut index: usize) -> Option<char> {
 }
 
 fn starts_with(chars: &[char], index: usize, pattern: &str) -> bool {
-    let mut position = index;
-    for ch in pattern.chars() {
-        if chars.get(position) != Some(&ch) {
-            return false;
-        }
-        position += 1;
-    }
-    true
+    pattern
+        .chars()
+        .enumerate()
+        .all(|(offset, ch)| chars.get(index + offset) == Some(&ch))
 }
 
 fn find(chars: &[char], start: usize, pattern: &str) -> Option<usize> {

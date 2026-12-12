@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes to ongit are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
+user-facing changes in the Git history.
+
+## [1.0.0] - 2026-12-12
+
+### Added
+
+- A working-tree **Explorer** activity with an expandable file tree, editor
+  tabs and in-place file editing.
+- Editor tabs shared with diffs; open files can be edited, saved with
+  `Ctrl+S`, and are checked before quitting.
+- Built-in syntax highlighting for Rust, Markdown, TOML, JSON, YAML, Python,
+  JavaScript/TypeScript, shell scripts, C/C++ and Go, with logical line numbers.
+- Text selection and copying in the file viewer, and line selection, copying
+  and editing in side-by-side diffs.
+- Click-to-place caret in the file viewer, with `Shift` and the arrow keys
+  extending the selection.
+- A change-count badge on the Source Control activity icon.
+- Support for opening plain directories that are not Git repositories; the
+  Explorer and editor keep working while Source Control and Graph show a
+  notice.
+
+### Changed
+
+- ongit now starts in the Explorer instead of the Source Control view.
+- The activity bar uses refreshed Nerd Font icons and the panel dividers are
+  drawn as thin hairlines.
+- The Explorer background matches the Source Control sidebar.
+
+## [0.5.0] - 2026-12-12
+
+### Added
+
+- Per-file stage and discard actions on hover in the Changes list.
+
+### Changed
+
+- Removed the persistent status bar in favour of the compact toolbar and toast
+  messages.
+
+Earlier releases are available from the Git tags and the GitHub releases page.
+
+[1.0.0]: https://github.com/ashidar/ongit/compare/v0.5.0...v1.0.0
+[0.5.0]: https://github.com/ashidar/ongit/compare/v0.4.0...v0.5.0

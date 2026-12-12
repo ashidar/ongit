@@ -10,12 +10,13 @@ ongit は日常の git 作業のための TUI です。ステージ済み／未�
 差分を読み、ファイル・ハンク・行単位でステージし、キーボードから離れずにコミットできます。
 コマンド名は `og` です。
 
-Status: `0.5`（macOS と Linux）。Source Control ビューは最近のエディタと同じく
+バージョン 1.0.0（macOS と Linux）。ongit は Source Control ビューと作業ツリーの
+Explorer を 1 つのウィンドウにまとめます。Source Control ビューは最近のエディタと同じく
 **Repositories**、**Changes**、**Graph** のセクションに分かれています。ステータスと差分の
 表示、折り返しと左右分割の調整ができるインライン／サイドバイサイドの差分表示、
 ホバーで表示されるファイル単位のステージ／破棄アイコン、ファイル／ハンク／行単位の
 ステージ、アンステージ、破棄、フック付きのコミット、コミット履歴の閲覧、
-fetch / pull / push、作業ツリーの Explorer、エディタタブ、ファイルの直接編集、シンタックス
+fetch / pull / push、エディタタブ付きの Explorer、ファイルの直接編集、シンタックス
 ハイライトに対応しています。ブランチ管理、スタッシュ、コンフリクト解決は今後のリリースで
 対応予定です。ファイル履歴／blame はまだ実装されていません。
 
@@ -30,6 +31,9 @@ fetch / pull / push、作業ツリーの Explorer、エディタタブ、ファ�
 - **ファイル単位ではなく行単位でステージします。** `v` で行を選ぶと最小パッチを
   組み立てます。コミットフック、フィルタ、credential helper はこれまでどおり
   `git` CLI 経由で動作します。
+- **作業ツリーはすぐそこにあります。** アクティビティバーからファイルタブ、エディタ、
+  シンタックスハイライト付きの Explorer を開けるので、小さな修正のために別の
+  プログラムに移る必要はありません。
 
 ## インストール
 
@@ -39,7 +43,7 @@ macOS は Homebrew tap で配布しています:
 brew install ashidar/tap/ongit
 ```
 
-Rust toolchain があればどのプラットフォームでも:
+Rust 1.85 以降の toolchain があればどのプラットフォームでも:
 
 ```sh
 cargo install ongit
@@ -48,10 +52,11 @@ cargo install ongit
 - Releases: <https://github.com/ashidar/ongit/releases>
 - Tap: <https://github.com/ashidar/homebrew-tap>
 - crates.io: <https://crates.io/crates/ongit>
+- 変更履歴: [CHANGELOG.md](CHANGELOG.md)
 
 各リリースには universal（Apple Silicon + Intel）の tarball と、すぐ使える formula が
 含まれます。tap を使わない場合は、リリースから
-`ongit-<version>-universal-apple-darwin.tar.gz` と `ongit.rb` をダウンロードして:
+`ongit-v<version>-universal-apple-darwin.tar.gz` と `ongit.rb` をダウンロードして:
 
 ```sh
 brew install --formula ./ongit.rb
@@ -60,7 +65,7 @@ brew install --formula ./ongit.rb
 更新は `brew upgrade ongit` で行えます。
 
 Linux ではリリースから静的な
-`ongit-<version>-x86_64-unknown-linux-musl.tar.gz` をダウンロードして展開し、
+`ongit-v<version>-x86_64-unknown-linux-musl.tar.gz` をダウンロードして展開し、
 バイナリを `PATH` の通った場所に置いてください。
 
 チェックアウトからインストールする場合:
@@ -80,41 +85,79 @@ git リポジトリでないディレクトリも開けます。その場合は 
 通常どおり使え、Source Control と Graph は空のまま「git リポジトリではありません」と
 表示されます。起動時は Explorer（ファイルマネージャー）が選択された状態です。
 
+### キー
+
+**Source Control と差分**
+
 | キー | 動作 |
 | --- | --- |
 | `j` / `k`, `↑` / `↓` | 選択／差分カーソルを移動 |
-| `g` / `G` | 先頭／末尾へ移動 |
+| `g` / `G`, `Home` / `End` | 先頭／末尾へ移動 |
 | `PgUp` / `PgDn` | ページ移動 |
-| `tab` | changes → graph → diff → コミットメッセージ |
-| `h` / `l` | サイドバー／差分 |
+| `h` / `l`, `←` / `→` | サイドバー／差分へフォーカス |
 | `space` | ファイル・ハンク・選択行をステージ／アンステージ |
 | `v` | 差分内で行範囲の選択を開始 |
 | `t` | インライン／サイドバイサイド表示を切り替え |
 | `w` | 長い行の折り返しを切り替え |
 | `[` / `]` | サイドバイサイドの左右分割を調整 |
-| `d` | 作業ツリーの変更を破棄（確認あり） |
-| `D` | 作業ツリーの変更をすべて破棄（確認あり） |
+| `d` / `D` | ファイル／作業ツリーの変更をすべて破棄（確認あり） |
 | `s` / `u` | すべてステージ／アンステージ |
 | `c` / `A` | コミットメッセージを書く／HEAD を amend |
-| `enter` | ファイルを開く／編集、またはメッセージ編集中にコミット |
-| `ctrl+s` | 開いているファイルを保存 |
+| `m` | セクションメニュー（Repositories、Changes、Graph の表示／非表示） |
+| `tab` | changes → graph → diff → コミットメッセージ |
+| `enter` | 選択中のファイルを開く／編集を再開、またはメッセージ編集中にコミット |
 | `alt+enter` | コミットメッセージ内で改行 |
 | `↑` / `↓` | 編集中にメッセージの行を移動 |
-| `m` | セクションメニュー（Repositories、Changes、Graph の表示／非表示） |
+| `esc` | コミットメッセージの編集を終了／一覧に戻る |
+
+**Explorer とエディタ**
+
+| キー | 動作 |
+| --- | --- |
+| `j` / `k` | ファイルツリー内を移動 |
+| `enter`, `space` | 選択中のファイルを開く／フォルダを展開・折りたたみ |
+| `enter` | 開いているファイルの編集を再開 |
+| `esc` | ファイル編集を終了して閲覧モードへ |
+| `shift+矢印` | テキスト選択を拡張 |
+| `ctrl+s` | 開いているファイルを保存 |
+| `tab` | ファイルツリー／変更一覧とエディタを切り替え |
+| `ctrl+c` | 選択範囲をコピー（選択がなければ強制終了） |
+
+**グローバル**
+
+| キー | 動作 |
+| --- | --- |
 | `f` / `p` / `P` | fetch / pull / push |
 | `r` | 更新 |
 | `L` | git コマンドログ |
 | `?` | ヘルプ |
 | `q`, `Ctrl+Q` | 終了（未保存ファイルがあれば保存するか確認） |
-| `Ctrl+C` | 強制終了（選択中なら選択範囲をコピー） |
+| `Ctrl+C` | 選択中なら選択範囲をコピー、なければ強制終了 |
+
+### 変更と差分
 
 ハンク間の折りたたまれた領域は `⋯ N lines hidden` の行として表示され、クリックすると
 その周辺のコンテキストを追加で読み込みます。右端の2列のオーバービュールーラーは、
 ファイル全体の削除（左）と追加（右）をマッピングし、灰色のつまみが差分ペインで現在
-見えている範囲を示します。
+見えている範囲を示します。ルーラーは飾りではなく、長いファイルの現在のハンクが
+どこまでを覆っているかを確認するためのものです。
 
-**Graph** セクションはすべての ref の `git log --graph` を表示します。`j` / `k`（または
-ホイール）で移動でき、選択したコミットのメッセージとパッチがメインペインに表示されます。
+![Source Control の変更と差分](docs/screenshot-changes.png)
+
+変更行にホバーするとファイル単位のステージ／破棄アイコンが表示されます。差分は
+インラインでもサイドバイサイドでも読め、どちらも同じファイル単位の差分から描画される
+ため、ステージと破棄はどちらの表示でも機能します。`t`、`w`、`[`、`]` の動作は上の
+キー表を参照してください。
+
+### Graph
+
+**Graph** セクションはすべての ref の `git log --graph` を表示します。`j` / `k`
+（またはホイール）で移動でき、選択したコミットのメッセージとパッチがメインペインに
+表示されます。`tab` で Graph と差分を行き来できます。
+
+![Source Control Graph](docs/screenshot-graph.png)
+
+### fetch / pull / push
 
 `f`、`p`、`P` で UI を離れずに fetch / pull / push を実行できます。バックグラウンドで
 動くため、ネットワークが遅くても画面は固まりません。進行状況と結果は右下の小さな
@@ -122,44 +165,38 @@ git リポジトリでないディレクトリも開けます。その場合は 
 された upstream を使います。ネットワーク系コマンドはプロンプトを出さないため、認証が
 足りない場合はターミナルが固まる代わりに git のエラーを表示します。
 
-![Source Control Graph](docs/screenshot-graph.png) タイトルバー右端の ☰ ボタン（または `m`）で
-セクションの表示を切り替えられ、各セクションのタイトルをクリックして折りたたみ／展開する
-こともできます。⟳、?、☰ アイコンはクリック可能で、ホバー時にハイライトされます。
-
-レイアウトはマウスにも対応しています。変更行にホバーすると行がハイライトされ、
-`+` / `↶` のステージ／破棄アイコンが表示されます（ステージ済みは `−` でアンステージ）。
-行をクリックすると差分が表示されます。ハンクヘッダーの `Stage Hunk` をクリックすると
-そのハンクがステージされ、行のガターにある `+` / `−` をクリックするとその行だけが
-ステージ／アンステージされます（インライン／サイドバイサイドの両方）。サイドバイサイド
-表示では、中央の `│` をドラッグすると左右の幅を変更できます（`[` / `]` でも調整可能）。
-左右どちらかのペインで行をクリックまたはドラッグするとその側の行を選択でき、`Ctrl+C` で
-選択した側だけをコピーします（行番号は含みません）。`Enter` で選択中の行を
-作業ツリーのファイルエディタで開いて編集できます。
+### Explorer とエディタ
 
 左端のアクティビティバーで、作業ツリーの Explorer と Source Control を
 切り替えられます。アイコンは Nerd Font を既定で使い、設定で
 `icons = "unicode"` にするとどのフォントでも表示できる Unicode 記号になります。
 Source Control アイコンには、ステージ済みと未ステージを合わせた変更ファイル数が
-小さなバッジで表示されます。Explorer ではフォルダをクリックして展開／折りたたみ、
-ファイルをクリックしてタブで開けます。差分とファイルはエディタ上部のタブバーで管理され、タブを
-クリックすると切り替え、`×` で閉じられます。Explorer から開いたファイルは編集モードで
-開き、`Ctrl+S` で保存、`Esc` で閲覧モード、`Enter` で編集モードに戻れます。本文を
-クリックするとその位置にカーソルが移動して編集できます。マウスでドラッグするか、
-Shift＋矢印キーで複数行を選択し、`Ctrl+C` でコピーできます。コピーは
-`pbcopy`／`wl-copy`／`xclip`／`xsel` を使い、なければ OSC 52 にフォールバックします。
-未保存のファイルがある状態で終了すると、保存するか破棄するかを確認します。開いたファイルは
-Rust、Markdown、TOML、JSON、YAML、Python、JavaScript/TypeScript、シェルスクリプト、
-C/C++、Go のシンタックスハイライト付きで表示され、論理行の行番号が本文の左に表示されます。
+小さなバッジで表示されます。Explorer は追跡済みと未追跡のファイルを一覧し
+（git リポジトリでは `.gitignore` を尊重します）、フォルダをクリックして展開／
+折りたたみ、ファイルをクリックしてタブで開けます。
 
-メッセージボックスをクリックすると入力でき、コミットエリアは入力に応じて1行から10行まで伸びる
-枠付きのメッセージフィールドを使います（`Alt+Enter` で改行）。その下にコンパクトな
+![作業ツリーの Explorer とファイルエディタ](docs/screenshot-explorer.png)
+
+差分とファイルはエディタ上部のタブバーで管理され、タブをクリックすると切り替え、
+`×` で閉じられます。Explorer から開いたファイルは編集モードで開き、`Ctrl+S` で保存、
+`Esc` で閲覧モード、`Enter` で編集モードに戻れます。本文をクリックするとその位置に
+カーソルが移動して編集できます。マウスでドラッグするか、Shift＋矢印キーで複数行を
+選択し、`Ctrl+C` でコピーできます。コピーは `pbcopy`／`wl-copy`／`xclip`／`xsel` を
+使い、なければ OSC 52 にフォールバックします。未保存のファイルがある状態で終了すると、
+保存するか破棄するかを確認します。開いたファイルは Rust、Markdown、TOML、JSON、YAML、
+Python、JavaScript/TypeScript、シェルスクリプト、C/C++、Go のシンタックスハイライト
+付きで表示され、論理行の行番号が本文の左に表示されます。256 KiB を超えるファイルは
+編集の応答性を保つためプレーンテキストで表示されます。
+
+メッセージボックスをクリックすると入力でき、コミットエリアは入力に応じて1行から10行まで
+伸びる枠付きのメッセージフィールドを使います（`Alt+Enter` で改行）。その下にコンパクトな
 `✓` / `▾` の分割ボタンがあります。編集中はフィールドの枠が青くなります。ongit は
 編集中にターミナルの実際のカーソルをフィールド内に置くので、IME の変換（日本語入力など）
 も入力ボックス内に表示されます。スクロールホイールはリストと差分を移動します。
 （ターミナルのテキスト選択は通常どおり修飾キー、macOS なら Option などで使えます。）
 
 未追跡ファイルはすべて追加のハンクとして表示されます。未追跡ファイルを破棄すると、
-削除するのではなく macOS のゴミ箱に移動します。
+削除するのではなく Trash に移動します（macOS と Linux の freedesktop.org trash）。
 
 ## 設定
 
@@ -169,16 +206,20 @@ C/C++、Go のシンタックスハイライト付きで表示され、論理行
 watch = true
 refresh_debounce_ms = 300
 context_lines = 3
-theme = "dark"             # または "terminal" でターミナルの16色を使う
-icons = "nerd"             # "unicode" で Nerd Font なしでも表示可能
-diff_mode = "auto"         # auto, inline, side-by-side
-wrap = true                # 両レイアウトで長い行を折り返す
-side_by_side_split = 50    # 左ペインの割合（10〜90）
-sidebar_width = 36         # 任意。省略時はレスポンシブ
+theme = "dark"              # または "terminal" でターミナルの16色を使う
+icons = "nerd"              # "unicode" で Nerd Font なしでも表示可能
+diff_mode = "auto"          # auto, inline, side-by-side
+wrap = true                 # 両レイアウトで長い行を折り返す
+side_by_side_split = 50     # 左ペインの割合（10〜90）
+sidebar_width = 36          # 任意。省略時はレスポンシブ
 show_repositories = true
 show_changes = true
 show_graph = true
 ```
+
+`watch` はファイルが変わったときにステータスと差分を自動更新します。
+`refresh_debounce_ms` は最後のファイルシステムイベントから更新までの待ち時間です。
+遅いファイルシステムやネットワーク越しに作業するときは `watch = false` にしてください。
 
 サイドバー幅、サイドバイサイドの分割、セクションメニュー、`t` による差分レイアウト、
 `w` による折り返し設定は同じファイルに書き戻されるため、レイアウトは次回起動時に
@@ -193,7 +234,8 @@ show_graph = true
 
 設定は XDG の慣習（`$XDG_CONFIG_HOME`）に従います。これは macOS でも Linux でも
 CLI ツールで一般的な方式です。ongit は Homebrew のプレフィックス内には決して
-書き込みません。
+書き込みません。未知のキーが含まれる場合はファイル全体を無視し、その旨を stderr に
+表示したうえで、その起動では既定値を使います。
 
 ## 設計
 
@@ -208,6 +250,12 @@ CLI ツールで一般的な方式です。ongit は Homebrew のプレフィッ
   `git apply --cached` に渡します。アンステージと破棄は逆パッチを組み立てるので、
   選択していない変更はそのまま残ります。
 - **未追跡ファイル**は VS Code と同様にすべて追加のハンクとして描画されます。
+- **Explorer は `git ls-files -co --exclude-standard` を使う**ため、追跡済みと未追跡の
+  ファイルを `.gitignore` に従って表示します。git リポジトリでないディレクトリは
+  ディスクを直接読みます。
+- **ファイルタブはメモリ上のプレーンなバッファを保持します。** 編集と `Ctrl+S` は
+  ファイルを直接書き戻し、シンタックスハイライトは組み込みで language server を
+  必要としません。
 - **fetch / pull / push はワーカースレッドで実行**し、ターミナルプロンプトとエディタを
   無効にします。UI は固まらず、認証情報がない場合も TUI をブロックせず即座に失敗します。
 - **レイアウトは VS Code の Source Control ビューに従います**: Explorer と Source
@@ -225,8 +273,29 @@ cargo clippy --all-targets -- -D warnings
 cargo run -- .
 ```
 
-`demo/` ディレクトリは手動で UI を確認するためのスクラッチリポジトリで、Git では
-無視されます。
+`demo/` ディレクトリは手動で UI を確認するためのローカルなスクラッチ
+リポジトリで、Git では無視され、新しく clone したリポジトリには含まれません。
+録画用スクリプトは、既存の GIF で使っている小さな checkout プロジェクト
+（または同様の未コミット変更を持つプロジェクト）が `demo/` にあることを前提に
+しています。`docs/run-demo.sh` は先端のローカルなスクラッチコミットを巻き戻し、
+変更済みファイルを一時リポジトリにコピーします。
+
+スクリーンショットとデモ GIF は [VHS](https://github.com/charmbracelet/vhs) で
+記録します。`docs/run-demo.sh` が demo リポジトリの一時コピーを用意し、毎回同じ
+ステージ済み／未ステージの変更を適用してから、`expect` 経由で ongit を起動します。
+これにより、記録中に Source Control アクティビティをクリックできます:
+
+```sh
+brew install vhs expect   # macOS。Linux では expect をパッケージマネージャーで導入
+cargo build --release
+vhs docs/demo.tape
+vhs docs/screenshots.tape
+```
+
+どちらの tape も `CaskaydiaCove Nerd Font` を使います。別のフォントを使う場合は
+Nerd Font を導入し、tape の `Set FontFamily` を変更してください。スクリーンショットは
+`docs/screenshot-changes.png`、`docs/screenshot-graph.png`、
+`docs/screenshot-explorer.png` に書き出され、GIF は `docs/demo.gif` を置き換えます。
 
 翻訳はこのファイルの隣に `README.<言語>.md` として置きます（日本語なら
 `README.ja.md`）。追加・更新するときは、各ファイル先頭の言語バーを揃えてください。
@@ -236,14 +305,14 @@ cargo run -- .
 ongit はセマンティックバージョニングを使います。Homebrew のバージョンは Git タグから、
 バイナリは `Cargo.toml` のバージョンを報告するので、両方を一緒に更新してください:
 
-1. `Cargo.toml` で `version = "0.5.0"` を設定する。
+1. `Cargo.toml` で `version = "1.0.0"` を設定する。
 2. `cargo check` を実行して、`Cargo.lock` に新しいバージョンを反映させる。
 3. コミットしてタグを付ける:
 
 ```sh
-git add Cargo.toml Cargo.lock
-git commit -m "release: v0.5.0"
-git tag v0.5.0
+git add Cargo.toml Cargo.lock CHANGELOG.md
+git commit -m "release: v1.0.0"
+git tag v1.0.0
 git push origin main --tags
 ```
 
@@ -274,12 +343,22 @@ tap は `<owner>/homebrew-tap` です。formula の自動更新を有効にす�
 ください。formula の homepage とダウンロード URL は実際のリポジトリから生成されます
 （`packaging/ongit.rb.in` の `@REPOSITORY@`）。
 
+crates.io への公開は GitHub リリースとは別に行います:
+
+```sh
+cargo publish
+```
+
 ### ロードマップと制限
 
-- ブランチ管理、スタッシュ、コンフリクト解決はまだ実装されていません。
+- ブランチ管理、スタッシュ、コンフリクト解決はまだ実装されていません。コンフリクト中の
+  ファイルは一覧に表示されますが、ongit の外で解決するまでステージと破棄は拒否されます。
 - Graph は読み取り専用です（checkout、ブランチ作成、コミット操作はなし）。ファイル履歴と
   blame は未実装です。
 - 展開した差分のギャップは、展開後に再び折りたたむことはできません。
+- Explorer とエディタはプレーンテキストです。検索、LSP、診断、自動フォーマットはなく、
+  256 KiB を超えるファイルはハイライトされません。
+- アクティビティバーで Explorer と Source Control を切り替える操作はマウス専用です。
 - 公開する Linux バイナリは x86_64（musl）向けです。その他のアーキテクチャはソースから
   ビルドできます。
 - tap なしの `brew install ongit` には homebrew-core への採用が必要です。現在の tap

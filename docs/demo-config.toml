@@ -1,5 +1,7 @@
-# Configuration used by docs/demo.tape while recording docs/demo.gif.
-# It keeps the recording independent of the local ~/.config/ongit.
+# Configuration used by the docs recordings while recording docs/demo.gif and
+# the screenshots. It keeps the recordings independent of the local
+# ~/.config/ongit.
 
 diff_mode = "inline"
-sidebar_width = 30
+icons = "nerd"
+sidebar_width = 36

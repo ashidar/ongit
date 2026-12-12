@@ -1,28 +1,28 @@
-# Records docs/demo.gif from the scratch repository in demo/.
+# Records docs/demo.gif from a throw-away copy of the demo/ scratch repository.
 #
-#   brew install vhs
+#   brew install vhs expect   # macOS; install expect with your package manager on Linux
 #   cargo build --release
-#   vhs docs/demo.tape      # run from the repository root
+#   vhs docs/demo.tape        # run from the repository root
 #
-# The tape resets the demo index, starts ongit with a throw-away config
-# (inline diff, narrow sidebar) so the GIF is deterministic, and records an
-# example sequence of keypresses.
-#
-# The demo working tree is expected to look like this (demo/ is a scratch
-# repository and is not committed):
+# docs/run-demo.sh copies demo/, rewinds the local scratch commit at the tip and
+# applies the following working-tree changes:
 #
 #   M src/checkout.rs    the apply_coupon hunk and the GB postal-code fix
 #   ? src/discounts.rs   new coupon module
 #   ? todo.md            untracked notes
 #
-# The recording selects the first hunk, stages a few of its lines, writes a
-# commit message and opens the graph, so the GIF shows the diff view, the
-# side-by-side layout and line staging rather than a brand-new file.
+# The recording starts in the Explorer, clicks the Source Control activity,
+# selects checkout.rs, switches to side-by-side and back, stages a few lines,
+# writes and commits a message, then opens the graph. The commit only touches
+# the temporary copy, so the scratch repository is left alone.
+#
+# The click is injected by docs/demo.exp, because VHS cannot send mouse events.
+# CaskaydiaCove Nerd Font is used so the activity and list icons render.
 
-Output docs/demo.gif
+Output "docs/demo.gif"
 
 Set Shell "zsh"
-Set FontFamily "Menlo"
+Set FontFamily "CaskaydiaCove Nerd Font"
 Set FontSize 15
 Set Width 1360
 Set Height 720
@@ -32,16 +32,25 @@ Set TypingSpeed 40ms
 Set PlaybackSpeed 1.15
 
 Hide
-Type 'cfg=$(mktemp -d); mkdir -p $cfg/ongit; cp docs/demo-config.toml $cfg/ongit/config.toml; cd demo && git reset -q && XDG_CONFIG_HOME=$cfg ../target/release/og'
+Type 'DEMO_CLICK_DELAY=6000 docs/run-demo.sh'
 Enter
-Sleep 2.5s
+Sleep 3.5s
 Show
+Sleep 3.5s
 
-Sleep 2.4s
+# Load the first change so the diff pane has something to show.
+Type "j"
+Sleep 300ms
+Type "k"
+Sleep 1.4s
+
+# Show both diff layouts.
 Type "t"
-Sleep 2.4s
+Sleep 2.2s
 Type "t"
 Sleep 900ms
+
+# Move to the apply_coupon hunk and select three added lines.
 Type "j"
 Sleep 220ms
 Type "j"
@@ -62,21 +71,25 @@ Type "j"
 Sleep 700ms
 Space
 Sleep 2.2s
+
+# Write and commit the message.
 Escape
 Type "h"
 Sleep 500ms
 Type "c"
 Sleep 500ms
-Type "feat: add apply_coupon"
+Type "feat: apply coupon discounts"
 Sleep 1.2s
-Escape
-Type "h"
-Sleep 500ms
+Enter
+Sleep 2.5s
+
+# Show the new commit in the graph.
 Tab
 Sleep 1.4s
 Type "j"
 Type "j"
 Sleep 2.0s
+
 Hide
 Type "q"
 Sleep 500ms

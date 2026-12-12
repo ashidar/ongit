@@ -5,7 +5,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::app::DiffSide;
+use crate::app::{DiffSide, DiffTextSelection};
 use crate::git::diff::{DiffLine, FileDiff, LineKind};
 use crate::ui::diff::{
     RenderedRow, action_span, expand_tabs, gap_row, gutter_glyph, hunk_line, number_width,
@@ -53,7 +53,7 @@ pub(crate) fn build(
     hover: Option<usize>,
     wrap: bool,
     divider_highlight: bool,
-    text_selection: Option<(DiffSide, (usize, usize), (usize, usize))>,
+    text_selection: Option<DiffTextSelection>,
 ) -> Vec<RenderedRow> {
     let mut rows = Vec::new();
     let mut gap_index = 0usize;
@@ -189,7 +189,7 @@ fn pair(
     hover: Option<usize>,
     wrap: bool,
     divider_highlight: bool,
-    text_selection: Option<(DiffSide, (usize, usize), (usize, usize))>,
+    text_selection: Option<DiffTextSelection>,
 ) -> Vec<RenderedRow> {
     let left_row = left.map(|index| line_rows[hunk][index]);
     let right_row = right.map(|index| line_rows[hunk][index]);
@@ -313,7 +313,7 @@ fn blank_cell(width: usize, theme: &Theme) -> Vec<Span<'static>> {
 }
 
 fn is_selected(
-    selection: Option<(DiffSide, (usize, usize), (usize, usize))>,
+    selection: Option<DiffTextSelection>,
     side: DiffSide,
     hunk: usize,
     line: Option<usize>,

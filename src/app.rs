@@ -69,6 +69,10 @@ pub enum DiffSide {
     Right,
 }
 
+/// A selected range on one side of a side-by-side diff:
+/// `(side, (start hunk, start line), (end hunk, end line))`.
+pub type DiffTextSelection = (DiffSide, (usize, usize), (usize, usize));
+
 impl DiffSide {
     pub fn label(self) -> &'static str {
         match self {
@@ -860,7 +864,7 @@ impl App {
     }
 
     /// Ordered selection within one side of a side-by-side diff.
-    pub fn diff_text_selection(&self) -> Option<(DiffSide, (usize, usize), (usize, usize))> {
+    pub fn diff_text_selection(&self) -> Option<DiffTextSelection> {
         let (side, anchor_hunk, anchor_line) = self.diff_text_anchor?;
         let (cursor_side, cursor_hunk, cursor_line) = self.diff_text_cursor?;
         if side != cursor_side {
