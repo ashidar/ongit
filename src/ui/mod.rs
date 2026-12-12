@@ -1,6 +1,6 @@
 //! Rendering. The layout follows the Source Control view of modern editors: a flat
-//! sidebar with the commit input at the top and change groups below, a diff
-//! editor on the right, and a blue status bar at the bottom.
+//! sidebar with the commit input at the top and change groups below, and a diff
+//! editor on the right.
 
 pub mod changes;
 pub mod commit;
@@ -10,8 +10,8 @@ pub mod menu;
 pub mod overlay;
 pub mod repositories;
 pub mod side_by_side;
-pub mod status;
 pub mod theme;
+pub mod toast;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -40,16 +40,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         return;
     }
 
-    let status_area = Rect {
-        x: area.x,
-        y: area.y + area.height - 1,
-        width: area.width,
-        height: 1,
-    };
-    let body = Rect {
-        height: area.height - 1,
-        ..area
-    };
+    let body = area;
 
     app.terminal_width = body.width;
     let min_sidebar = 24u16.min(body.width.saturating_sub(24)).max(1);
@@ -178,7 +169,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     diff::render(frame, main, app);
     menu::render(frame, sidebar, app);
     commit::render_options(frame, sidebar, app);
-    status::render(frame, status_area, app);
+    toast::render(frame, area, app);
     overlay::render(frame, area, app);
 }
 

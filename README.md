@@ -114,7 +114,8 @@ appear in the main pane.
 
 `f`, `p` and `P` run fetch, pull and push without leaving the UI. They run in
 the background, so a slow network keeps the interface responsive; progress and
-the result appear in the status bar / toast (press `L` for git's full output).
+the result appear in a small toast at the bottom-right (press `L` for git's full
+output).
 Pull and push use the current branch's configured upstream. Network commands
 never prompt: if authentication is missing they fail with git's message
 instead of freezing the terminal.
@@ -195,9 +196,8 @@ the Homebrew prefix.
   fast instead of blocking the TUI.
 - **The layout follows VS Code's Source Control view**: commit input at the top
   of the Changes section, Staged Changes above Changes, right-aligned status
-  letters, hunk headers with stage actions, and a blue status bar. The default
-  palette is a dark editor palette; set `theme = "terminal"` to inherit your
-  terminal colours.
+  letters, and hunk headers with stage actions. The default palette is a dark
+  editor palette; set `theme = "terminal"` to inherit your terminal colours.
 
 ## Development
 
