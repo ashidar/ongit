@@ -2,14 +2,18 @@
 //! sidebar with the commit input at the top and change groups below, and a diff
 //! editor on the right.
 
+pub mod activity;
 pub mod changes;
 pub mod commit;
 pub mod diff;
+pub mod explorer;
+pub mod file_view;
 pub mod graph;
 pub mod menu;
 pub mod overlay;
 pub mod repositories;
 pub mod side_by_side;
+pub mod tabs;
 pub mod theme;
 pub mod toast;
 
@@ -20,7 +24,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
-use crate::app::{App, TitleAction};
+use crate::app::{ACTIVITY_WIDTH, Activity, App, TitleAction};
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
@@ -43,9 +47,16 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let body = area;
 
     app.terminal_width = body.width;
-    let min_sidebar = 24u16.min(body.width.saturating_sub(24)).max(1);
-    let max_sidebar = body.width.saturating_sub(30).min(60).max(min_sidebar);
-    let default_sidebar = (u32::from(body.width) * 32 / 100).clamp(30, 46) as u16;
+    let min_sidebar = 24u16
+        .min(body.width.saturating_sub(ACTIVITY_WIDTH + 1 + 24))
+        .max(1);
+    let max_sidebar = body
+        .width
+        .saturating_sub(ACTIVITY_WIDTH + 1 + 30)
+        .min(60)
+        .max(min_sidebar);
+    let default_sidebar =
+        (u32::from(body.width.saturating_sub(ACTIVITY_WIDTH)) * 32 / 100).clamp(30, 46) as u16;
     let sidebar_width = app
         .sidebar_width
         .unwrap_or(default_sidebar)
@@ -54,22 +65,33 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         app.sidebar_width = Some(sidebar_width);
     }
 
+    let activity = Rect {
+        width: ACTIVITY_WIDTH,
+        ..body
+    };
     let sidebar = Rect {
+        x: body.x + ACTIVITY_WIDTH,
         width: sidebar_width,
         ..body
     };
     let separator = Rect {
-        x: body.x + sidebar_width,
+        x: body.x + ACTIVITY_WIDTH + sidebar_width,
         y: body.y,
         width: 1,
         height: body.height,
     };
     let main = Rect {
-        x: body.x + sidebar_width + 1,
-        width: body.width.saturating_sub(sidebar_width + 1),
+        x: body.x + ACTIVITY_WIDTH + sidebar_width + 1,
+        width: body
+            .width
+            .saturating_sub(ACTIVITY_WIDTH + sidebar_width + 1),
         ..body
     };
 
+    frame.render_widget(
+        Block::default().style(Style::default().bg(theme.sidebar_bg)),
+        activity,
+    );
     frame.render_widget(
         Block::default().style(Style::default().bg(theme.sidebar_bg)),
         sidebar,
@@ -88,87 +110,106 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         separator,
     );
     app.hits.sidebar_divider = separator;
+    activity::render(frame, activity, app);
 
-    let repos_header = if app.repos_visible { 1 } else { 0 };
-    let repos_row = if app.repos_visible && app.repos_open {
-        1
-    } else {
-        0
-    };
-    let changes_header = if app.changes_visible { 1 } else { 0 };
-    let graph_header = if app.graph_visible { 1 } else { 0 };
-    let graph_body = if app.graph_visible && app.graph_open && body.height >= 20 {
-        (u32::from(body.height) * 28 / 100).clamp(4, 12) as u16
-    } else {
-        0
-    };
-
-    let input_width = sidebar.width.saturating_sub(6).max(8) as usize;
-    let message_rows = if app.changes_visible && app.changes_open {
-        app.message.layout(input_width).0.len().min(10)
-    } else {
-        1
-    };
-    let fixed =
-        1 + repos_header + repos_row + changes_header + graph_header + graph_body + 3 + 1 + 2;
-    let max_rows = body.height.saturating_sub(fixed).max(1) as usize;
-    let input_rows = message_rows.min(max_rows);
-    let input_height = input_rows as u16 + 2;
-    let changes_block = if app.changes_visible && app.changes_open {
-        input_height + 1
-    } else {
-        0
-    };
-
-    let rows = Layout::vertical([
-        Constraint::Length(1), // view title
-        Constraint::Length(repos_header),
-        Constraint::Length(repos_row),
-        Constraint::Length(changes_header),
-        Constraint::Length(changes_block),
-        if app.changes_visible && app.changes_open {
-            Constraint::Min(3)
+    if app.activity == Activity::Git {
+        let repos_header = if app.repos_visible { 1 } else { 0 };
+        let repos_row = if app.repos_visible && app.repos_open {
+            1
         } else {
-            Constraint::Length(0)
-        },
-        Constraint::Length(graph_header),
-        Constraint::Length(graph_body),
-    ])
-    .split(sidebar);
+            0
+        };
+        let changes_header = if app.changes_visible { 1 } else { 0 };
+        let graph_header = if app.graph_visible { 1 } else { 0 };
+        let graph_body = if app.graph_visible && app.graph_open && body.height >= 20 {
+            (u32::from(body.height) * 28 / 100).clamp(4, 12) as u16
+        } else {
+            0
+        };
 
-    draw_title(frame, rows[0], app);
+        let input_width = sidebar.width.saturating_sub(6).max(8) as usize;
+        let message_rows = if app.changes_visible && app.changes_open {
+            app.message.layout(input_width).0.len().min(10)
+        } else {
+            1
+        };
+        let fixed =
+            1 + repos_header + repos_row + changes_header + graph_header + graph_body + 3 + 1 + 2;
+        let max_rows = body.height.saturating_sub(fixed).max(1) as usize;
+        let input_rows = message_rows.min(max_rows);
+        let input_height = input_rows as u16 + 2;
+        let changes_block = if app.changes_visible && app.changes_open {
+            input_height + 1
+        } else {
+            0
+        };
 
-    if app.repos_visible {
-        repositories::render(frame, rows[1], (rows[2].height > 0).then_some(rows[2]), app);
-    }
+        let rows = Layout::vertical([
+            Constraint::Length(1), // view title
+            Constraint::Length(repos_header),
+            Constraint::Length(repos_row),
+            Constraint::Length(changes_header),
+            Constraint::Length(changes_block),
+            if app.changes_visible && app.changes_open {
+                Constraint::Min(3)
+            } else {
+                Constraint::Length(0)
+            },
+            Constraint::Length(graph_header),
+            Constraint::Length(graph_body),
+        ])
+        .split(sidebar);
 
-    if app.changes_visible {
-        changes::render_header(frame, rows[3], app);
-        if app.changes_open {
-            let input = Rect {
-                x: sidebar.x + 1,
-                y: rows[4].y,
-                width: sidebar.width.saturating_sub(2),
-                height: rows[4].height,
-            };
-            commit::render(frame, input, app);
-            changes::render(frame, rows[5], app);
+        draw_title(frame, rows[0], app);
+
+        if app.repos_visible {
+            repositories::render(frame, rows[1], (rows[2].height > 0).then_some(rows[2]), app);
+        }
+
+        if app.changes_visible {
+            changes::render_header(frame, rows[3], app);
+            if app.changes_open {
+                let input = Rect {
+                    x: sidebar.x + 1,
+                    y: rows[4].y,
+                    width: sidebar.width.saturating_sub(2),
+                    height: rows[4].height,
+                };
+                commit::render(frame, input, app);
+                changes::render(frame, rows[5], app);
+            } else {
+                app.list_view_height = 0;
+            }
         } else {
             app.list_view_height = 0;
         }
+
+        if app.graph_visible {
+            graph::render(frame, rows[6], rows[7], app);
+        } else {
+            app.graph_view_height = 0;
+        }
     } else {
         app.list_view_height = 0;
-    }
-
-    if app.graph_visible {
-        graph::render(frame, rows[6], rows[7], app);
-    } else {
         app.graph_view_height = 0;
+        explorer::render(frame, sidebar, app);
     }
 
-    diff::render(frame, main, app);
-    menu::render(frame, sidebar, app);
-    commit::render_options(frame, sidebar, app);
+    let main_rows = Layout::vertical([
+        Constraint::Length(1), // tabs
+        Constraint::Min(1),    // editor
+    ])
+    .split(main);
+    tabs::render(frame, main_rows[0], app);
+    if app.active_file_tab().is_some() {
+        file_view::render(frame, main_rows[1], app);
+    } else {
+        diff::render(frame, main_rows[1], app);
+    }
+    if app.activity == Activity::Git {
+        menu::render(frame, sidebar, app);
+        commit::render_options(frame, sidebar, app);
+    }
     toast::render(frame, area, app);
     overlay::render(frame, area, app);
 }

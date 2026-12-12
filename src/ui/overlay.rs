@@ -25,7 +25,8 @@ og — keys
   D                  discard all working tree changes
   s / u              stage all / unstage all
   c / A              write a commit message / amend HEAD
-  enter              commit while editing the message
+  enter              open file / resume editing / commit while editing
+  ctrl+s             save the active file
   alt+enter          newline in the commit message
   up / down          move between message lines while editing
   f / p / P          fetch / pull / push
@@ -38,12 +39,22 @@ og — keys
   j / k              move through commits (shows the commit)
   tab                jump from the graph to the diff / back
 
+  explorer / editor
+  j / k              move through the file tree
+  enter, space       open the selected file
+  ctrl+s             save the active file
+  esc                leave file editing
+
 mouse
   click ✓ / ▾        commit / commit options (Commit, Amend)
   click ⟳ / ? / ☰    refresh / help / section menu
   click ☰            show / hide Repositories, Changes, Graph
-  click a file       select it and show its diff
-  hover a file       reveal stage / discard actions
+  click ▤ / ⑂        switch Explorer / Source Control
+  click a folder     expand / collapse it
+  click a file       open it in a tab
+  click a tab / ×    switch / close a tab
+  click a change     select it and show its diff
+  hover a change     reveal stage / discard actions
   click + / − / ↶    stage / unstage / discard that file
   click a commit     show that commit in the diff pane
   click a title      collapse / expand a section

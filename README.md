@@ -15,9 +15,9 @@ Status: `0.5` (macOS and Linux). The Source Control view is split into
 Reading status and diffs, inline and side-by-side diff views with line wrapping
 and an adjustable split, per-file stage/discard hover actions, file/hunk/line
 staging, unstaging, discarding, committing with hooks, browsing commit history,
-and fetch / pull / push are implemented. Branch management, stashes and
-conflict resolution are planned for later releases; file history/blame is not
-implemented yet.
+fetch / pull / push, a working-tree Explorer, editor tabs, and in-place file
+editing are implemented. Branch management, stashes and conflict resolution are
+planned for later releases; file history/blame is not implemented yet.
 
 ## Why not lazygit?
 
@@ -94,7 +94,8 @@ og ~/src/app  # or a specific path
 | `D` | discard all working tree changes (asks first) |
 | `s` / `u` | stage all / unstage all |
 | `c` / `A` | write a commit message / amend HEAD |
-| `enter` | commit while editing the message |
+| `enter` | open/edit a file, or commit while editing the message |
+| `ctrl+s` | save the active file |
 | `alt+enter` | newline in the commit message |
 | `↑` / `↓` | move between message lines while editing |
 | `m` | section menu (show/hide Repositories, Changes, Graph) |
@@ -125,12 +126,20 @@ instead of freezing the terminal.
 which sections are visible; each section title can also be clicked to collapse
 or expand it. The ⟳, ? and ☰ icons are clickable and highlight on hover.
 
-The layout is also mouse-aware: hovering a file highlights the row and reveals
+The layout is also mouse-aware: hovering a change highlights the row and reveals
 `+` / `↶` actions for staging or discarding it (`−` unstages a staged file).
 Clicking the row shows its diff, clicking `Stage Hunk` on a hunk header stages
 that hunk, and clicking the `+` / `−` in a line's gutter stages or unstages just
 that line (in both inline and side-by-side views). In side-by-side view, dragging
 the middle `│` divider resizes the two panes; `[` / `]` move it in steps.
+
+The activity bar on the far left switches between the working-tree Explorer
+(`▤`) and Source Control (`⑂`). In the Explorer, click a folder to expand or
+collapse it and a file to open it in a tab. Diffs and files share the tab bar at
+the top of the editor; click a tab to switch and `×` to close. Files opened from
+the Explorer are editable: they open in edit mode, `Ctrl+S` saves, `Esc`
+switches to view mode, and `Enter` returns to editing.
+
 Clicking the message box lets
 you type, and the commit area uses a framed message field that grows from one
 to ten lines as you type (`Alt+Enter` inserts a newline), with a compact
@@ -195,9 +204,10 @@ the Homebrew prefix.
 - **Fetch, pull and push run on a worker thread** with terminal prompts and
   editors disabled, so the UI stays responsive and a missing credential fails
   fast instead of blocking the TUI.
-- **The layout follows VS Code's Source Control view**: commit input at the top
-  of the Changes section, Staged Changes above Changes, right-aligned status
-  letters, and hunk headers with stage actions. The default palette is a dark
+- **The layout follows VS Code's Source Control view**: an activity bar for the
+  Explorer and Source Control, commit input at the top of the Changes section,
+  Staged Changes above Changes, right-aligned status letters, hunk headers with
+  stage actions, and tabs for diffs and files. The default palette is a dark
   editor palette; set `theme = "terminal"` to inherit your terminal colours.
 
 ## Development

@@ -16,6 +16,7 @@ use ratatui::crossterm::event::{
 use ratatui::layout::{Position, Rect};
 
 use crate::config::Config;
+use crate::explorer::Explorer;
 use crate::git::Repo;
 use crate::git::diff::{self, FileDiff, Side};
 use crate::git::graph::{CommitDetail, Graph};
@@ -80,6 +81,73 @@ pub enum ChangeAction {
     Stage,
     Unstage,
     Discard,
+}
+
+/// Primary activities in the left activity bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Activity {
+    Files,
+    Git,
+}
+
+pub const ACTIVITY_WIDTH: u16 = 4;
+
+/// A tab in the main editor area.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TabKind {
+    Diff { group: Group, path: String },
+    File { path: String },
+    Commit { hash: String },
+}
+
+#[derive(Debug, Clone)]
+pub struct FileTab {
+    pub path: String,
+    pub input: Input,
+    pub original: String,
+    pub dirty: bool,
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct Tab {
+    pub kind: TabKind,
+    pub preview: bool,
+    pub file: Option<FileTab>,
+}
+
+impl Tab {
+    fn new(kind: TabKind, preview: bool) -> Self {
+        Self {
+            kind,
+            preview,
+            file: None,
+        }
+    }
+
+    pub fn title(&self) -> String {
+        let name = match &self.kind {
+            TabKind::Diff { path, .. } | TabKind::File { path } => {
+                path.rsplit_once('/').map(|(_, name)| name).unwrap_or(path)
+            }
+            TabKind::Commit { hash } => &hash[..hash.len().min(7)],
+        };
+        let mut title = match &self.kind {
+            TabKind::Diff { group, .. } => {
+                if *group == Group::Staged {
+                    format!("± {name} (staged)")
+                } else {
+                    format!("± {name}")
+                }
+            }
+            TabKind::File { .. } => format!("▤ {name}"),
+            TabKind::Commit { .. } => format!("⑂ {name}"),
+        };
+        if self.file.as_ref().is_some_and(|file| file.dirty) {
+            title.push('●');
+        }
+        title
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,6 +246,11 @@ pub struct HitAreas {
     pub list: Rect,
     pub rows: Vec<(Rect, usize)>,
     pub changes_actions: Vec<(Rect, usize, ChangeAction)>,
+    pub activity_files: Rect,
+    pub activity_git: Rect,
+    pub explorer_rows: Vec<(Rect, usize)>,
+    pub tabs: Vec<(Rect, usize)>,
+    pub tab_closes: Vec<(Rect, usize)>,
     pub diff: Rect,
     pub diff_divider: Rect,
     pub hunks: Vec<(Rect, usize)>,
@@ -216,6 +289,11 @@ pub struct App {
     pub items: Vec<(Group, Change)>,
     pub cursor: usize,
     pub focus: Focus,
+    pub activity: Activity,
+    pub explorer: Explorer,
+    pub tabs: Vec<Tab>,
+    pub active_tab: Option<usize>,
+    pub file_editing: bool,
     pub diff: Option<FileDiff>,
     pub diff_error: Option<String>,
     pub diff_rows: Vec<DiffRow>,
@@ -237,6 +315,10 @@ pub struct App {
     pub hits: HitAreas,
     pub hover_item: Option<usize>,
     pub hover_change_action: Option<(usize, ChangeAction)>,
+    pub hover_activity: Option<Activity>,
+    pub hover_explorer: Option<usize>,
+    pub hover_tab: Option<usize>,
+    pub hover_tab_close: Option<usize>,
     pub hover_line_action: Option<usize>,
     pub hover_gap: Option<usize>,
     pub diff_context: u32,
@@ -281,6 +363,7 @@ impl App {
         let theme = Theme::for_kind(config.theme);
         let graph = Graph::load(&repo, 80).unwrap_or_default();
         let graph_cursor = graph.first_commit().unwrap_or(0);
+        let explorer = Explorer::load(&repo).unwrap_or_default();
         let sidebar_width = config.sidebar_width;
         let repos_visible = config.show_repositories;
         let changes_visible = config.show_changes;
@@ -296,6 +379,11 @@ impl App {
             items: Vec::new(),
             cursor: 0,
             focus: Focus::Changes,
+            activity: Activity::Git,
+            explorer,
+            tabs: Vec::new(),
+            active_tab: None,
+            file_editing: false,
             diff: None,
             diff_error: None,
             diff_rows: Vec::new(),
@@ -317,6 +405,10 @@ impl App {
             hits: HitAreas::default(),
             hover_item: None,
             hover_change_action: None,
+            hover_activity: None,
+            hover_explorer: None,
+            hover_tab: None,
+            hover_tab_close: None,
             hover_line_action: None,
             hover_gap: None,
             diff_context: config.context_lines,
@@ -361,7 +453,7 @@ impl App {
                 Err(err) => app.set_error(format!("file watching disabled: {err}")),
             }
         }
-        app.reload_diff();
+        app.preview_current_change();
         Ok(app)
     }
 
@@ -397,8 +489,11 @@ impl App {
                         self.cursor = index;
                     }
                 }
-                self.reload_diff();
+                if let Err(err) = self.explorer.refresh(&self.repo) {
+                    self.set_error(format!("failed to refresh file tree: {err:#}"));
+                }
                 self.reload_graph();
+                self.reload_active_view();
             }
             Err(err) => self.set_error(format!("refresh failed: {err:#}")),
         }
@@ -428,23 +523,6 @@ impl App {
                 self.graph_cursor = 0;
             }
         }
-
-        if self.show_commit {
-            let hash = self
-                .commit_detail
-                .as_ref()
-                .map(|detail| detail.hash.clone());
-            match hash {
-                Some(hash) => match CommitDetail::load(&self.repo, &hash) {
-                    Ok(detail) => self.commit_detail = Some(detail),
-                    Err(_) => {
-                        self.show_commit = false;
-                        self.commit_detail = None;
-                    }
-                },
-                None => self.show_commit = false,
-            }
-        }
     }
 
     fn rebuild_lists(&mut self) {
@@ -469,17 +547,36 @@ impl App {
         }
     }
 
-    fn reload_diff(&mut self) {
+    fn clear_diff(&mut self) {
         self.diff = None;
         self.diff_error = None;
         self.diff_rows.clear();
         self.diff_cursor = 0;
         self.diff_anchor = None;
         self.diff_offset = 0;
+    }
 
-        let Some((group, change)) = self.current().cloned() else {
+    fn reload_diff_for(&mut self, group: Group, path: &str) {
+        self.clear_diff();
+        let (group, change) = if let Some(change) = self
+            .list(group)
+            .iter()
+            .find(|change| change.path == path)
+            .cloned()
+        {
+            (group, change)
+        } else if let Some((group, change)) = self
+            .items
+            .iter()
+            .find(|(_, change)| change.path == path)
+            .cloned()
+        {
+            (group, change)
+        } else {
+            self.diff_error = Some(format!("{path} is no longer in this change set"));
             return;
         };
+
         if change.kind == status::Kind::Unmerged {
             self.diff_error = Some(format!(
                 "{}: {} — conflict resolution is not available yet",
@@ -509,9 +606,384 @@ impl App {
         }
     }
 
+    fn open_diff_tab(&mut self, group: Group, path: &str, preview: bool) {
+        let kind = TabKind::Diff {
+            group,
+            path: path.to_string(),
+        };
+        if let Some(index) = self.tabs.iter().position(|tab| tab.kind == kind) {
+            self.activate_tab(index);
+            return;
+        }
+        let index = if preview {
+            if let Some(index) = self.tabs.iter().position(|tab| tab.preview) {
+                self.tabs[index] = Tab::new(kind, true);
+                index
+            } else {
+                self.tabs.push(Tab::new(kind, true));
+                self.tabs.len() - 1
+            }
+        } else {
+            self.tabs.push(Tab::new(kind, false));
+            self.tabs.len() - 1
+        };
+        self.activate_tab(index);
+    }
+
+    fn open_file_tab(&mut self, path: &str) {
+        let kind = TabKind::File {
+            path: path.to_string(),
+        };
+        if let Some(index) = self.tabs.iter().position(|tab| tab.kind == kind) {
+            self.activate_tab(index);
+            return;
+        }
+
+        let absolute = self.repo.root().join(path);
+        let metadata = match std::fs::metadata(&absolute) {
+            Ok(metadata) => metadata,
+            Err(err) => {
+                self.set_error(format!("failed to open {path}: {err}"));
+                return;
+            }
+        };
+        if metadata.len() > 2 * 1024 * 1024 {
+            self.set_error(format!("{path} is too large to open (limit 2 MiB)"));
+            return;
+        }
+        let text = match std::fs::read_to_string(&absolute) {
+            Ok(text) => text,
+            Err(err) => {
+                self.set_error(format!("failed to open {path}: {err}"));
+                return;
+            }
+        };
+
+        let mut input = Input::default();
+        input.set(&text);
+        let mut tab = Tab::new(kind, false);
+        tab.file = Some(FileTab {
+            path: path.to_string(),
+            input,
+            original: text,
+            dirty: false,
+            offset: 0,
+        });
+        self.tabs.push(tab);
+        let index = self.tabs.len() - 1;
+        self.activate_tab(index);
+    }
+
+    fn open_commit_tab(&mut self, hash: &str, preview: bool) {
+        let kind = TabKind::Commit {
+            hash: hash.to_string(),
+        };
+        if let Some(index) = self.tabs.iter().position(|tab| tab.kind == kind) {
+            self.activate_tab(index);
+            return;
+        }
+        let index = if preview {
+            if let Some(index) = self.tabs.iter().position(|tab| tab.preview) {
+                self.tabs[index] = Tab::new(kind, true);
+                index
+            } else {
+                self.tabs.push(Tab::new(kind, true));
+                self.tabs.len() - 1
+            }
+        } else {
+            self.tabs.push(Tab::new(kind, false));
+            self.tabs.len() - 1
+        };
+        self.activate_tab(index);
+    }
+
+    fn activate_tab(&mut self, index: usize) {
+        if index >= self.tabs.len() {
+            self.active_tab = None;
+            return;
+        }
+        self.active_tab = Some(index);
+        self.editing = false;
+        let kind = self.tabs[index].kind.clone();
+        match kind {
+            TabKind::Diff { group, path } => {
+                if let Some(index) = self
+                    .items
+                    .iter()
+                    .position(|(tab_group, change)| *tab_group == group && change.path == path)
+                    .or_else(|| {
+                        self.items
+                            .iter()
+                            .position(|(_, change)| change.path == path)
+                    })
+                {
+                    self.cursor = index;
+                }
+                self.file_editing = false;
+                self.show_commit = false;
+                self.commit_detail = None;
+                self.reload_diff_for(group, &path);
+            }
+            TabKind::Commit { hash } => {
+                self.file_editing = false;
+                self.show_commit = false;
+                self.commit_detail = None;
+                self.load_commit(&hash);
+            }
+            TabKind::File { .. } => {
+                self.file_editing = true;
+                self.show_commit = false;
+                self.commit_detail = None;
+                self.clear_diff();
+            }
+        }
+    }
+
+    fn load_commit(&mut self, hash: &str) {
+        match CommitDetail::load(&self.repo, hash) {
+            Ok(detail) => {
+                self.commit_detail = Some(detail);
+                self.show_commit = true;
+            }
+            Err(err) => {
+                self.show_commit = false;
+                self.commit_detail = None;
+                self.set_error(format!("failed to load commit: {err:#}"));
+            }
+        }
+    }
+
+    fn reload_active_view(&mut self) {
+        let Some(index) = self.active_tab else {
+            self.clear_diff();
+            self.show_commit = false;
+            self.commit_detail = None;
+            self.file_editing = false;
+            return;
+        };
+        let Some(tab) = self.tabs.get(index) else {
+            self.active_tab = None;
+            return;
+        };
+        let kind = tab.kind.clone();
+        match kind {
+            TabKind::Diff { group, path } => {
+                let group = self
+                    .current()
+                    .filter(|(_, change)| change.path == path)
+                    .map(|(group, _)| *group)
+                    .unwrap_or(group);
+                if let Some(tab) = self.tabs.get_mut(index) {
+                    tab.kind = TabKind::Diff {
+                        group,
+                        path: path.clone(),
+                    };
+                }
+                self.file_editing = false;
+                self.show_commit = false;
+                self.commit_detail = None;
+                self.reload_diff_for(group, &path);
+            }
+            TabKind::Commit { hash } => {
+                self.file_editing = false;
+                self.load_commit(&hash);
+            }
+            TabKind::File { .. } => {}
+        }
+    }
+
+    fn preview_current_change(&mut self) {
+        if self.activity != Activity::Git {
+            return;
+        }
+        if let Some((group, change)) = self.current().cloned() {
+            self.open_diff_tab(group, &change.path, true);
+        }
+    }
+
+    fn close_tab(&mut self, index: usize) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        if let Some(file) = self.tabs[index].file.as_ref()
+            && file.dirty
+        {
+            self.set_info(format!(
+                "Unsaved changes in {} — save before closing",
+                file.path
+            ));
+            return;
+        }
+        let was_active = self.active_tab == Some(index);
+        self.tabs.remove(index);
+        if self.tabs.is_empty() {
+            self.active_tab = None;
+            self.file_editing = false;
+            self.show_commit = false;
+            self.commit_detail = None;
+            self.clear_diff();
+            return;
+        }
+        if was_active {
+            self.activate_tab(index.min(self.tabs.len() - 1));
+        } else if let Some(active) = self.active_tab
+            && active > index
+        {
+            self.active_tab = Some(active - 1);
+        }
+    }
+
+    fn close_commit_tabs(&mut self) {
+        let active_kind = self
+            .active_tab
+            .and_then(|index| self.tabs.get(index))
+            .map(|tab| tab.kind.clone());
+        self.tabs
+            .retain(|tab| !matches!(tab.kind, TabKind::Commit { .. }));
+        self.active_tab =
+            active_kind.and_then(|kind| self.tabs.iter().position(|tab| tab.kind == kind));
+        if self.active_tab.is_none() {
+            self.show_commit = false;
+            self.commit_detail = None;
+            self.clear_diff();
+        }
+    }
+
+    fn set_activity(&mut self, activity: Activity) {
+        self.activity = activity;
+        self.focus = Focus::Changes;
+        self.editing = false;
+        self.file_editing = false;
+        self.menu_open = false;
+        self.commit_options_open = false;
+    }
+
+    pub fn active_file_tab(&self) -> Option<&FileTab> {
+        self.active_tab
+            .and_then(|index| self.tabs.get(index))
+            .and_then(|tab| tab.file.as_ref())
+    }
+
+    fn open_explorer_entry(&mut self) {
+        let Some(entry) = self.explorer.selected_entry().cloned() else {
+            return;
+        };
+        if entry.is_dir {
+            self.explorer.toggle_selected();
+            self.focus = Focus::Changes;
+        } else {
+            self.open_file_tab(&entry.path);
+            self.focus = Focus::Diff;
+        }
+    }
+
+    fn save_active_file(&mut self) {
+        let Some(index) = self.active_tab else {
+            return;
+        };
+        let Some(file) = self.tabs.get(index).and_then(|tab| tab.file.as_ref()) else {
+            return;
+        };
+        let path = file.path.clone();
+        let text = file.input.text();
+        if !file.dirty && text == file.original {
+            self.set_info(format!("No changes to save in {path}"));
+            return;
+        }
+        let absolute = self.repo.root().join(&path);
+        match std::fs::write(&absolute, &text) {
+            Ok(()) => {
+                if let Some(file) = self.tabs[index].file.as_mut() {
+                    file.original = text;
+                    file.dirty = false;
+                }
+                self.refresh();
+                self.set_info(format!("Saved {path}"));
+            }
+            Err(err) => self.set_error(format!("save failed for {path}: {err}")),
+        }
+    }
+
+    fn handle_file_key(&mut self, key: KeyEvent) -> Result<()> {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+
+        if control && key.code == KeyCode::Char('s') {
+            self.save_active_file();
+            return Ok(());
+        }
+        if key.code == KeyCode::Esc {
+            self.file_editing = false;
+            return Ok(());
+        }
+        if control {
+            return Ok(());
+        }
+
+        let Some(index) = self.active_tab else {
+            self.file_editing = false;
+            return Ok(());
+        };
+        let Some(file) = self.tabs.get_mut(index).and_then(|tab| tab.file.as_mut()) else {
+            self.file_editing = false;
+            return Ok(());
+        };
+
+        let mut edited = false;
+        match key.code {
+            KeyCode::Char(ch) if !alt => {
+                file.input.insert(ch);
+                edited = true;
+            }
+            KeyCode::Tab => {
+                for _ in 0..4 {
+                    file.input.insert(' ');
+                }
+                edited = true;
+            }
+            KeyCode::Enter => {
+                file.input.insert_newline();
+                edited = true;
+            }
+            KeyCode::Backspace => {
+                file.input.backspace();
+                edited = true;
+            }
+            KeyCode::Delete => {
+                file.input.delete();
+                edited = true;
+            }
+            KeyCode::Left => file.input.left(),
+            KeyCode::Right => file.input.right(),
+            KeyCode::Up => file.input.up(),
+            KeyCode::Down => file.input.down(),
+            KeyCode::Home => file.input.home(),
+            KeyCode::End => file.input.end(),
+            KeyCode::PageUp => {
+                for _ in 0..10 {
+                    file.input.up();
+                }
+            }
+            KeyCode::PageDown => {
+                for _ in 0..10 {
+                    file.input.down();
+                }
+            }
+            _ => {}
+        }
+        if edited {
+            file.dirty = file.input.text() != file.original;
+        }
+        Ok(())
+    }
+
     pub fn on_key(&mut self, key: KeyEvent) -> Result<()> {
         self.hover_item = None;
         self.hover_change_action = None;
+        self.hover_activity = None;
+        self.hover_explorer = None;
+        self.hover_tab = None;
+        self.hover_tab_close = None;
         self.hover_line_action = None;
         self.hover_gap = None;
         self.hover_graph = None;
@@ -587,6 +1059,16 @@ impl App {
             return Ok(());
         }
 
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('s') {
+            self.save_active_file();
+            return Ok(());
+        }
+
+        if self.file_editing {
+            self.handle_file_key(key)?;
+            return Ok(());
+        }
+
         match key.code {
             KeyCode::Char('q') => self.should_quit = true,
             KeyCode::Char('?') => {
@@ -602,26 +1084,57 @@ impl App {
             KeyCode::Char('p') => self.start_sync(SyncKind::Pull),
             KeyCode::Char('P') => self.start_sync(SyncKind::Push),
             KeyCode::Char('m') => {
-                self.menu_open = true;
-                self.menu_cursor = 0;
+                if self.activity == Activity::Git {
+                    self.menu_open = true;
+                    self.menu_cursor = 0;
+                }
             }
-            KeyCode::Tab => match self.focus {
-                Focus::Changes => {
-                    if self.graph_visible && self.graph_open && self.graph.commit_count() > 0 {
-                        self.focus = Focus::Graph;
-                    } else if self.diff.is_some() || self.diff_error.is_some() {
+            KeyCode::Tab => {
+                if self.activity == Activity::Files {
+                    if self.focus == Focus::Diff {
+                        self.focus = Focus::Changes;
+                    } else if self.active_tab.is_some() {
                         self.focus = Focus::Diff;
-                    } else {
-                        self.begin_commit(false);
+                    }
+                } else {
+                    match self.focus {
+                        Focus::Changes => {
+                            if self.graph_visible
+                                && self.graph_open
+                                && self.graph.commit_count() > 0
+                            {
+                                self.focus = Focus::Graph;
+                            } else if self.active_tab.is_some()
+                                || self.diff.is_some()
+                                || self.diff_error.is_some()
+                            {
+                                self.focus = Focus::Diff;
+                            } else {
+                                self.begin_commit(false);
+                            }
+                        }
+                        Focus::Graph => self.focus = Focus::Diff,
+                        Focus::Diff => {
+                            if self.active_file_tab().is_some() {
+                                self.focus = Focus::Changes;
+                            } else {
+                                self.editing = true;
+                            }
+                        }
                     }
                 }
-                Focus::Graph => self.focus = Focus::Diff,
-                Focus::Diff => self.editing = true,
-            },
+            }
             KeyCode::Char('h') | KeyCode::Left => self.focus = Focus::Changes,
             KeyCode::Char('l') | KeyCode::Right => {
-                if self.diff.is_some() || self.diff_error.is_some() {
+                if self.active_tab.is_some() || self.diff.is_some() || self.diff_error.is_some() {
                     self.focus = Focus::Diff;
+                }
+            }
+            KeyCode::Enter => {
+                if self.activity == Activity::Files && self.focus == Focus::Changes {
+                    self.open_explorer_entry();
+                } else if self.active_file_tab().is_some() {
+                    self.file_editing = true;
                 }
             }
             KeyCode::Char('j') | KeyCode::Down => self.move_cursor(1),
@@ -643,7 +1156,9 @@ impl App {
             KeyCode::Char('[') => self.adjust_diff_split(-5),
             KeyCode::Char(']') => self.adjust_diff_split(5),
             KeyCode::Esc => {
-                if self.focus == Focus::Graph {
+                if (self.activity == Activity::Files && self.focus == Focus::Diff)
+                    || self.focus == Focus::Graph
+                {
                     self.focus = Focus::Changes;
                 } else {
                     self.diff_anchor = None;
@@ -736,13 +1251,22 @@ impl App {
             return;
         }
         match self.focus {
-            Focus::Changes => self.toggle_stage(),
+            Focus::Changes => {
+                if self.activity == Activity::Files {
+                    self.open_explorer_entry();
+                } else {
+                    self.toggle_stage();
+                }
+            }
             Focus::Diff => self.apply_diff_action(),
             Focus::Graph => {}
         }
     }
 
     fn on_discard_all(&mut self) {
+        if self.activity != Activity::Git {
+            return;
+        }
         if self.show_commit || self.focus == Focus::Graph {
             return;
         }
@@ -764,6 +1288,9 @@ impl App {
     }
 
     fn on_discard(&mut self) {
+        if self.activity != Activity::Git {
+            return;
+        }
         if self.show_commit || self.focus == Focus::Graph {
             return;
         }
@@ -793,23 +1320,17 @@ impl App {
         let Some((group, change)) = self.items.get(index).cloned() else {
             return;
         };
-        let had_commit = self.show_commit;
-        let changed = index != self.cursor;
-        self.editing = false;
         self.focus = Focus::Changes;
-        self.show_commit = false;
-        self.commit_detail = None;
-        if changed {
-            self.cursor = index;
-            self.diff_context = self.config.context_lines;
-        }
-        if changed || had_commit {
-            self.reload_diff();
-        }
+        self.editing = false;
+        self.file_editing = false;
 
         match action {
-            ChangeAction::Stage if group == Group::Changes => self.toggle_stage(),
-            ChangeAction::Unstage if group == Group::Staged => self.toggle_stage(),
+            ChangeAction::Stage if group == Group::Changes => {
+                self.set_change_staged(&change, true);
+            }
+            ChangeAction::Unstage if group == Group::Staged => {
+                self.set_change_staged(&change, false);
+            }
             ChangeAction::Discard if group == Group::Changes => {
                 if change.kind == status::Kind::Unmerged {
                     self.set_error("Resolve the conflict before discarding it".to_string());
@@ -825,22 +1346,22 @@ impl App {
         let Some((group, change)) = self.current().cloned() else {
             return;
         };
+        self.set_change_staged(&change, group == Group::Changes);
+    }
+
+    fn set_change_staged(&mut self, change: &Change, stage: bool) {
         if change.kind == status::Kind::Unmerged {
             self.set_error("Resolve the conflict before staging it".to_string());
             return;
         }
-        let result = if group == Group::Staged {
-            ops::unstage(&self.repo, &change.path)
-        } else {
+        let result = if stage {
             ops::stage(&self.repo, &change.path)
+        } else {
+            ops::unstage(&self.repo, &change.path)
         };
         match result {
             Ok(()) => {
-                let verb = if group == Group::Staged {
-                    "Unstaged"
-                } else {
-                    "Staged"
-                };
+                let verb = if stage { "Staged" } else { "Unstaged" };
                 self.refresh();
                 self.set_info(format!("{verb} {}", change.path));
             }
@@ -849,6 +1370,9 @@ impl App {
     }
 
     fn stage_all_changes(&mut self) {
+        if self.activity != Activity::Git {
+            return;
+        }
         if self.changes.is_empty() {
             self.set_info("No working tree changes to stage".to_string());
             return;
@@ -863,6 +1387,9 @@ impl App {
     }
 
     fn unstage_all_changes(&mut self) {
+        if self.activity != Activity::Git {
+            return;
+        }
         if self.staged.is_empty() {
             self.set_info("Nothing is staged".to_string());
             return;
@@ -927,7 +1454,7 @@ impl App {
     }
 
     fn toggle_diff_selection(&mut self) {
-        if self.focus != Focus::Diff || self.show_commit {
+        if self.focus != Focus::Diff || self.show_commit || self.active_file_tab().is_some() {
             return;
         }
         if self.diff_anchor.is_some() {
@@ -939,6 +1466,9 @@ impl App {
     }
 
     fn apply_diff_action(&mut self) {
+        if self.active_file_tab().is_some() {
+            return;
+        }
         let Some((group, change)) = self.current().cloned() else {
             return;
         };
@@ -1083,6 +1613,9 @@ impl App {
     }
 
     fn begin_commit(&mut self, amend: bool) {
+        if self.activity != Activity::Git {
+            return;
+        }
         self.changes_visible = true;
         self.changes_open = true;
         if amend {
@@ -1128,6 +1661,7 @@ impl App {
                 self.amend = false;
                 self.cursor = 0;
                 self.list_offset = 0;
+                self.close_commit_tabs();
                 self.show_commit = false;
                 self.commit_detail = None;
                 self.refresh();
@@ -1151,6 +1685,16 @@ impl App {
                         (self.diff_offset as isize + delta).clamp(0, max as isize) as usize;
                     return;
                 }
+                if let Some(index) = self.active_tab
+                    && let Some(file) = self.tabs[index].file.as_mut()
+                {
+                    if delta > 0 {
+                        file.offset = file.offset.saturating_add(delta as usize);
+                    } else {
+                        file.offset = file.offset.saturating_sub(delta.unsigned_abs());
+                    }
+                    return;
+                }
                 if self.diff_rows.is_empty() {
                     return;
                 }
@@ -1160,6 +1704,10 @@ impl App {
             }
             Focus::Graph => self.move_graph(delta),
             Focus::Changes => {
+                if self.activity == Activity::Files {
+                    self.explorer.move_selection(delta);
+                    return;
+                }
                 if self.items.is_empty() {
                     return;
                 }
@@ -1170,7 +1718,7 @@ impl App {
                     self.show_commit = false;
                     self.commit_detail = None;
                     self.diff_context = self.config.context_lines;
-                    self.reload_diff();
+                    self.preview_current_change();
                 }
                 self.ensure_cursor_visible();
             }
@@ -1193,11 +1741,25 @@ impl App {
                     self.diff_offset = if last { self.max_commit_offset() } else { 0 };
                     return;
                 }
+                if let Some(index) = self.active_tab
+                    && let Some(file) = self.tabs[index].file.as_mut()
+                {
+                    file.offset = if last { usize::MAX } else { 0 };
+                    return;
+                }
                 if !self.diff_rows.is_empty() {
                     self.diff_cursor = if last { self.diff_rows.len() - 1 } else { 0 };
                 }
             }
             Focus::Changes => {
+                if self.activity == Activity::Files {
+                    if last {
+                        self.explorer.select_last();
+                    } else {
+                        self.explorer.select_first();
+                    }
+                    return;
+                }
                 if self.items.is_empty() {
                     return;
                 }
@@ -1207,7 +1769,7 @@ impl App {
                     self.show_commit = false;
                     self.commit_detail = None;
                     self.diff_context = self.config.context_lines;
-                    self.reload_diff();
+                    self.preview_current_change();
                 }
                 self.ensure_cursor_visible();
             }
@@ -1229,7 +1791,13 @@ impl App {
                 let step = (self.diff_view_height.max(1) as isize - 1).max(1);
                 self.move_cursor(direction * step);
             }
-            Focus::Changes => self.move_cursor(direction * 10),
+            Focus::Changes => {
+                if self.activity == Activity::Files {
+                    self.explorer.move_selection(direction * 10);
+                } else {
+                    self.move_cursor(direction * 10);
+                }
+            }
         }
     }
 
@@ -1266,16 +1834,7 @@ impl App {
         self.editing = false;
         self.diff_anchor = None;
         self.diff_offset = 0;
-        match CommitDetail::load(&self.repo, &hash) {
-            Ok(detail) => {
-                self.commit_detail = Some(detail);
-                self.show_commit = true;
-            }
-            Err(err) => {
-                self.show_commit = false;
-                self.set_error(format!("failed to load commit: {err:#}"));
-            }
-        }
+        self.open_commit_tab(&hash, true);
     }
 
     fn ensure_cursor_visible(&mut self) {
@@ -1318,7 +1877,8 @@ impl App {
                 if self.hits.sidebar_divider.contains(position) {
                     self.resizing_sidebar = true;
                     self.resizing_diff = false;
-                    self.sidebar_width = Some(self.hits.sidebar_divider.x);
+                    self.sidebar_width =
+                        Some(self.hits.sidebar_divider.x.saturating_sub(ACTIVITY_WIDTH));
                     return;
                 }
                 if self.hits.diff_divider.contains(position) {
@@ -1336,8 +1896,12 @@ impl App {
                     self.resize_diff_split(mouse.column);
                     self.hover_diff_divider = true;
                 } else if self.resizing_sidebar {
-                    let max = self.terminal_width.saturating_sub(30).clamp(24, 60);
-                    let width = mouse.column.clamp(24, max);
+                    let available = self
+                        .terminal_width
+                        .saturating_sub(ACTIVITY_WIDTH)
+                        .saturating_sub(1);
+                    let max = available.saturating_sub(30).clamp(24, 60);
+                    let width = mouse.column.saturating_sub(ACTIVITY_WIDTH).clamp(24, max);
                     self.sidebar_width = Some(width);
                     self.hover_divider = true;
                 }
@@ -1436,6 +2000,31 @@ impl App {
         self.hover_item = self
             .hits
             .rows
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
+        self.hover_activity = if self.hits.activity_files.contains(position) {
+            Some(Activity::Files)
+        } else if self.hits.activity_git.contains(position) {
+            Some(Activity::Git)
+        } else {
+            None
+        };
+        self.hover_explorer = self
+            .hits
+            .explorer_rows
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
+        self.hover_tab = self
+            .hits
+            .tabs
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
+        self.hover_tab_close = self
+            .hits
+            .tab_closes
             .iter()
             .find(|(rect, _)| rect.contains(position))
             .map(|(_, index)| *index);
@@ -1593,6 +2182,49 @@ impl App {
             return;
         }
 
+        if self.hits.activity_files.contains(position) {
+            self.set_activity(Activity::Files);
+            return;
+        }
+        if self.hits.activity_git.contains(position) {
+            self.set_activity(Activity::Git);
+            return;
+        }
+
+        if let Some((_, index)) = self
+            .hits
+            .tab_closes
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+        {
+            self.close_tab(*index);
+            return;
+        }
+        if let Some((_, index)) = self
+            .hits
+            .tabs
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+        {
+            self.activate_tab(*index);
+            self.focus = Focus::Diff;
+            return;
+        }
+
+        if let Some((_, index)) = self
+            .hits
+            .explorer_rows
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+        {
+            self.focus = Focus::Changes;
+            self.editing = false;
+            self.file_editing = false;
+            self.explorer.selected = *index;
+            self.open_explorer_entry();
+            return;
+        }
+
         if self.hits.title_refresh.contains(position) {
             self.refresh();
             return;
@@ -1709,13 +2341,14 @@ impl App {
             .map(|(_, index)| *index);
         if let Some(index) = row_hit {
             self.editing = false;
+            self.file_editing = false;
             self.focus = Focus::Changes;
             self.show_commit = false;
             self.commit_detail = None;
-            if index != self.cursor {
+            if let Some((group, change)) = self.items.get(index).cloned() {
                 self.cursor = index;
                 self.diff_context = self.config.context_lines;
-                self.reload_diff();
+                self.open_diff_tab(group, &change.path, false);
             }
             return;
         }
@@ -1768,7 +2401,7 @@ impl App {
             .saturating_add(hidden as u32)
             .saturating_add(self.config.context_lines)
             .min(100_000);
-        self.reload_diff();
+        self.reload_active_view();
         self.focus = Focus::Diff;
         self.scroll_to_line(line);
     }
@@ -1816,6 +2449,10 @@ impl App {
     fn on_scroll(&mut self, column: u16, row: u16, delta: isize) {
         self.hover_item = None;
         self.hover_change_action = None;
+        self.hover_activity = None;
+        self.hover_explorer = None;
+        self.hover_tab = None;
+        self.hover_tab_close = None;
         self.hover_line_action = None;
         self.hover_graph = None;
         self.hover_menu = None;
@@ -1829,6 +2466,16 @@ impl App {
             .any(|(rect, _)| rect.contains(position))
         {
             self.move_graph(delta.signum());
+        } else if self
+            .hits
+            .explorer_rows
+            .iter()
+            .any(|(rect, _)| rect.contains(position))
+        {
+            self.focus = Focus::Changes;
+            self.editing = false;
+            self.file_editing = false;
+            self.explorer.move_selection(delta.signum());
         } else if self.hits.diff.contains(position) {
             self.focus = Focus::Diff;
             self.editing = false;
