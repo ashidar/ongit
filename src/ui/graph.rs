@@ -93,7 +93,10 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     if app.graph_open {
         spans.push(Span::raw("  "));
         spans.push(Span::styled(
-            format!("⑂ {branch}"),
+            format!(
+                "{} {branch}",
+                crate::ui::activity::branch_icon(app.config.icons)
+            ),
             Style::default().fg(theme.accent),
         ));
     }

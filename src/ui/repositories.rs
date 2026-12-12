@@ -48,10 +48,19 @@ pub fn render(frame: &mut Frame, header: Rect, row: Option<Rect>, app: &mut App)
 
     let mut spans = vec![
         Span::raw("   "),
-        Span::styled("▤ ", Style::default().fg(theme.dim)),
+        Span::styled(
+            format!("{} ", crate::ui::activity::files_icon(app.config.icons)),
+            Style::default().fg(theme.dim),
+        ),
         Span::styled(name, Style::default().fg(theme.text)),
         Span::raw("   "),
-        Span::styled(format!("⑂ {branch}"), Style::default().fg(theme.accent)),
+        Span::styled(
+            format!(
+                "{} {branch}",
+                crate::ui::activity::branch_icon(app.config.icons)
+            ),
+            Style::default().fg(theme.accent),
+        ),
     ];
     if app.status.branch.ahead > 0 {
         spans.push(Span::styled(

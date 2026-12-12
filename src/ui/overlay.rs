@@ -50,7 +50,7 @@ mouse
   click ✓ / ▾        commit / commit options (Commit, Amend)
   click ⟳ / ? / ☰    refresh / help / section menu
   click ☰            show / hide Repositories, Changes, Graph
-  click ▤ / ⑂        switch Explorer / Source Control
+  click activity     switch Explorer / Source Control
   click a folder     expand / collapse it
   click a file       open it in a tab
   click in a file    place the caret and start editing

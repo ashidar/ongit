@@ -129,8 +129,10 @@ og ~/src/app  # パスを指定することもできます
 ステージ／アンステージされます（インライン／サイドバイサイドの両方）。サイドバイサイド
 表示では、中央の `│` をドラッグすると左右の幅を変更できます（`[` / `]` でも調整可能）。
 
-左端のアクティビティバーで、作業ツリーの Explorer（`▤`）と Source Control（`⑂`）を
-切り替えられます。Explorer ではフォルダをクリックして展開／折りたたみ、ファイルを
+左端のアクティビティバーで、作業ツリーの Explorer と Source Control を
+切り替えられます。アイコンは Nerd Font を既定で使い、設定で
+`icons = "unicode"` にするとどのフォントでも表示できる Unicode 記号になります。
+Explorer ではフォルダをクリックして展開／折りたたみ、ファイルを
 クリックしてタブで開けます。差分とファイルはエディタ上部のタブバーで管理され、タブを
 クリックすると切り替え、`×` で閉じられます。Explorer から開いたファイルは編集モードで
 開き、`Ctrl+S` で保存、`Esc` で閲覧モード、`Enter` で編集モードに戻れます。本文を
@@ -158,6 +160,7 @@ watch = true
 refresh_debounce_ms = 300
 context_lines = 3
 theme = "dark"             # または "terminal" でターミナルの16色を使う
+icons = "nerd"             # "unicode" で Nerd Font なしでも表示可能
 diff_mode = "auto"         # auto, inline, side-by-side
 wrap = true                # 両レイアウトで長い行を折り返す
 side_by_side_split = 50    # 左ペインの割合（10〜90）

@@ -136,9 +136,11 @@ that line (in both inline and side-by-side views). In side-by-side view, draggin
 the middle `│` divider resizes the two panes; `[` / `]` move it in steps.
 
 The activity bar on the far left switches between the working-tree Explorer
-(`▤`) and Source Control (`⑂`). In the Explorer, click a folder to expand or
-collapse it and a file to open it in a tab. Diffs and files share the tab bar at
-the top of the editor; click a tab to switch and `×` to close. Files opened from
+and Source Control. It uses Nerd Font icons by default and falls back to plain
+Unicode when `icons = "unicode"` is set in the configuration. In the Explorer,
+click a folder to expand or collapse it and a file to open it in a tab. Diffs
+and files share the tab bar at the top of the editor; click a tab to switch and
+`×` to close. Files opened from
 the Explorer are editable: they open in edit mode, `Ctrl+S` saves, `Esc`
 switches to view mode, and `Enter` returns to editing. Clicking in the body
 places the caret under the pointer and starts editing there. Quitting with
@@ -168,6 +170,7 @@ watch = true
 refresh_debounce_ms = 300
 context_lines = 3
 theme = "dark"             # or "terminal" for the terminal's 16 colours
+icons = "nerd"             # or "unicode" without a patched font
 diff_mode = "auto"         # auto, inline, side-by-side
 wrap = true                # wrap long diff lines in both layouts
 side_by_side_split = 50    # left pane percentage (10-90)

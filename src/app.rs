@@ -15,7 +15,7 @@ use ratatui::crossterm::event::{
 };
 use ratatui::layout::{Position, Rect};
 
-use crate::config::Config;
+use crate::config::{Config, IconStyle};
 use crate::explorer::Explorer;
 use crate::git::Repo;
 use crate::git::diff::{self, FileDiff, Side};
@@ -90,7 +90,7 @@ pub enum Activity {
     Git,
 }
 
-pub const ACTIVITY_WIDTH: u16 = 4;
+pub const ACTIVITY_WIDTH: u16 = 6;
 
 /// A tab in the main editor area.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,7 +125,7 @@ impl Tab {
         }
     }
 
-    pub fn title(&self) -> String {
+    pub fn title(&self, icons: IconStyle) -> String {
         let name = match &self.kind {
             TabKind::Diff { path, .. } | TabKind::File { path } => {
                 path.rsplit_once('/').map(|(_, name)| name).unwrap_or(path)
@@ -140,8 +140,8 @@ impl Tab {
                     format!("± {name}")
                 }
             }
-            TabKind::File { .. } => format!("▤ {name}"),
-            TabKind::Commit { .. } => format!("⑂ {name}"),
+            TabKind::File { .. } => format!("{} {name}", ui::activity::files_icon(icons)),
+            TabKind::Commit { .. } => format!("{} {name}", ui::activity::branch_icon(icons)),
         };
         if self.file.as_ref().is_some_and(|file| file.dirty) {
             title.push('●');

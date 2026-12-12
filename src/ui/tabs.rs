@@ -26,7 +26,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let widths: Vec<usize> = app
         .tabs
         .iter()
-        .map(|tab| UnicodeWidthStr::width(tab.title().as_str()) + 4)
+        .map(|tab| UnicodeWidthStr::width(tab.title(app.config.icons).as_str()) + 4)
         .collect();
     let total: usize = widths.iter().sum();
     let start = if total <= width {
@@ -45,7 +45,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let mut spans = Vec::new();
     let mut x = 0usize;
     for (index, tab) in app.tabs.iter().enumerate().skip(start) {
-        let title = tab.title();
+        let title = tab.title(app.config.icons);
         let title_width = UnicodeWidthStr::width(title.as_str());
         let tab_width = title_width + 4;
         if x + tab_width > width {

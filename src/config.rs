@@ -18,6 +18,8 @@ pub struct Config {
     pub context_lines: u32,
     /// Colour palette: a dark editor palette or the terminal's own colours.
     pub theme: ThemeKind,
+    /// Glyph set for activity and list icons.
+    pub icons: IconStyle,
     /// Diff layout: auto (side-by-side on wide terminals), inline, or
     /// side-by-side.
     pub diff_mode: DiffMode,
@@ -53,6 +55,17 @@ pub enum ThemeKind {
     Terminal,
 }
 
+/// Glyph set used for icons in the activity bar and lists.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum IconStyle {
+    /// Nerd Font glyphs; requires a patched font in the terminal.
+    #[default]
+    Nerd,
+    /// Unicode symbols that work with the terminal's default font.
+    Unicode,
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -60,6 +73,7 @@ impl Default for Config {
             refresh_debounce_ms: 300,
             context_lines: 3,
             theme: ThemeKind::Dark,
+            icons: IconStyle::Nerd,
             diff_mode: DiffMode::Auto,
             wrap: true,
             side_by_side_split: 50,
@@ -140,5 +154,13 @@ mod tests {
         assert!(!config.watch);
         assert!(config.wrap);
         assert_eq!(config.side_by_side_split, 50);
+    }
+
+    #[test]
+    fn icon_style_defaults_to_nerd_fonts_and_can_be_switched() {
+        let config: Config = toml::from_str("watch = false").expect("config");
+        assert_eq!(config.icons, IconStyle::Nerd);
+        let config: Config = toml::from_str("icons = \"unicode\"").expect("config");
+        assert_eq!(config.icons, IconStyle::Unicode);
     }
 }
