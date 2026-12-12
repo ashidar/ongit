@@ -76,7 +76,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 }
 
 /// Turn the visible visual lines into styled rows, keeping syntax colours
-/// across wrapped segments.
+/// across wrapped segments and highlighting the active text selection.
 fn render_lines(
     file: &FileTab,
     lines: &[VisualLine],
@@ -85,37 +85,32 @@ fn render_lines(
     theme: &Theme,
 ) -> Vec<Line<'static>> {
     let language = Language::from_path(&file.path);
-    let plain = language == Language::Plain || file.original.len() > HIGHLIGHT_LIMIT;
-    if plain {
-        return lines
+    let highlight = language != Language::Plain && file.original.len() <= HIGHLIGHT_LIMIT;
+
+    let mut source: Vec<Vec<(char, TokenKind)>> = Vec::new();
+    if highlight {
+        let text = file.input.text();
+        let last_logical = lines
             .iter()
             .skip(offset)
             .take(height)
-            .map(|line| Line::from(line.chars.iter().collect::<String>()))
-            .collect();
-    }
-
-    let text = file.input.text();
-    let last_logical = lines
-        .iter()
-        .skip(offset)
-        .take(height)
-        .map(|line| line.logical)
-        .max();
-    let mut highlighter = Highlighter::new(&file.path);
-    let mut source: Vec<Vec<(char, TokenKind)>> = Vec::new();
-    if let Some(last) = last_logical {
-        for line in text.split('\n').take(last + 1) {
-            let mut chars = Vec::new();
-            for (kind, segment) in highlighter.highlight(line) {
-                for ch in segment.chars() {
-                    chars.push((ch, kind));
+            .map(|line| line.logical)
+            .max();
+        let mut highlighter = Highlighter::new(&file.path);
+        if let Some(last) = last_logical {
+            for line in text.split('\n').take(last + 1) {
+                let mut chars = Vec::new();
+                for (kind, segment) in highlighter.highlight(line) {
+                    for ch in segment.chars() {
+                        chars.push((ch, kind));
+                    }
                 }
+                source.push(chars);
             }
-            source.push(chars);
         }
     }
 
+    let selection = file.selection_range();
     lines
         .iter()
         .skip(offset)
@@ -124,26 +119,43 @@ fn render_lines(
             let styles = source.get(line.logical);
             let mut spans = Vec::new();
             let mut run = String::new();
-            let mut run_kind: Option<TokenKind> = None;
+            let mut run_kind = TokenKind::Plain;
+            let mut run_selected = false;
             for (position, ch) in line.chars.iter().enumerate() {
                 let kind = styles
                     .and_then(|chars| chars.get(line.start + position))
                     .map(|(_, kind)| *kind)
                     .unwrap_or(TokenKind::Plain);
-                if run_kind.is_some_and(|current| current != kind) {
-                    let current = run_kind.expect("checked above");
-                    spans.push(Span::styled(std::mem::take(&mut run), theme.token(current)));
+                let index = line.index + position;
+                let selected = selection.is_some_and(|(start, end)| index >= start && index < end);
+                if !run.is_empty() && (kind != run_kind || selected != run_selected) {
+                    spans.push(Span::styled(
+                        std::mem::take(&mut run),
+                        token_style(theme, run_kind, run_selected),
+                    ));
                 }
-                run_kind = Some(kind);
+                run_kind = kind;
+                run_selected = selected;
                 run.push(*ch);
             }
             if !run.is_empty() {
-                let kind = run_kind.unwrap_or(TokenKind::Plain);
-                spans.push(Span::styled(run, theme.token(kind)));
+                spans.push(Span::styled(
+                    run,
+                    token_style(theme, run_kind, run_selected),
+                ));
             }
             Line::from(spans)
         })
         .collect()
+}
+
+fn token_style(theme: &Theme, kind: TokenKind, selected: bool) -> Style {
+    let style = theme.token(kind);
+    if selected {
+        style.bg(theme.text_selection)
+    } else {
+        style
+    }
 }
 
 fn draw_toolbar(
@@ -198,6 +210,7 @@ mod tests {
             original: text.to_string(),
             dirty: false,
             offset: 0,
+            selection: None,
         }
     }
 
@@ -240,6 +253,25 @@ mod tests {
         let rows = render_lines(&file, &lines, 0, 10, &theme);
         assert_eq!(rows[0].spans.len(), 1);
         assert_eq!(rows[0].spans[0].content, "fn main");
-        assert_eq!(rows[0].spans[0].style.fg, None);
+        assert_eq!(rows[0].spans[0].style.fg, Some(theme.text));
+    }
+
+    #[test]
+    fn selected_characters_get_the_selection_background() {
+        let mut file = file("main.rs", "fn main() {}\nsecond line");
+        // The cursor starts at the end of the buffer; anchor the selection at 0.
+        file.selection = Some(0);
+
+        let (lines, _) = file.input.layout_with_source(80);
+        let theme = Theme::for_kind(ThemeKind::Dark);
+        let rows = render_lines(&file, &lines, 0, 10, &theme);
+        let selected = rows
+            .iter()
+            .flat_map(|row| &row.spans)
+            .filter(|span| span.style.bg == Some(theme.text_selection))
+            .count();
+        assert!(selected > 0);
+        assert_eq!(rows[0].spans[0].style.bg, Some(theme.text_selection));
+        assert_eq!(rows[1].spans[0].style.bg, Some(theme.text_selection));
     }
 }

@@ -10,6 +10,8 @@ pub struct VisualLine {
     pub logical: usize,
     /// Character offset inside the logical line where this segment starts.
     pub start: usize,
+    /// Character offset in the whole buffer where this segment starts.
+    pub index: usize,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -21,6 +23,13 @@ pub struct Input {
 impl Input {
     pub fn text(&self) -> String {
         self.chars.iter().collect()
+    }
+
+    /// The buffer contents between two character offsets, clamped to the text.
+    pub fn text_range(&self, start: usize, end: usize) -> String {
+        let start = start.min(self.chars.len());
+        let end = end.min(self.chars.len()).max(start);
+        self.chars[start..end].iter().collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -143,6 +152,7 @@ impl Input {
                     chars: Vec::new(),
                     logical,
                     start: index - logical_base,
+                    index,
                 });
                 column = 0;
             }
@@ -157,6 +167,7 @@ impl Input {
                     chars: Vec::new(),
                     logical,
                     start: 0,
+                    index: index + 1,
                 });
                 column = 0;
             } else {
@@ -360,5 +371,18 @@ mod tests {
         assert_eq!((lines[1].logical, lines[1].start), (0, 5));
         assert_eq!(lines[2].chars.iter().collect::<String>(), "xy");
         assert_eq!((lines[2].logical, lines[2].start), (1, 0));
+        assert_eq!(
+            lines.iter().map(|line| line.index).collect::<Vec<_>>(),
+            vec![0, 5, 9]
+        );
+    }
+
+    #[test]
+    fn text_range_is_clamped_to_the_buffer() {
+        let mut input = Input::default();
+        input.set("ab\ncd");
+        assert_eq!(input.text_range(1, 4), "b\nc");
+        assert_eq!(input.text_range(3, 99), "cd");
+        assert_eq!(input.text_range(9, 10), "");
     }
 }

@@ -43,6 +43,8 @@ og — keys
   explorer / editor
   j / k              move through the file tree
   enter, space       open the selected file
+  shift+arrows       extend the text selection
+  ctrl+c             copy the selection (otherwise force quit)
   ctrl+s             save the active file
   esc                leave file editing
 
@@ -54,6 +56,7 @@ mouse
   click a folder     expand / collapse it
   click a file       open it in a tab
   click in a file    place the caret and start editing
+  drag in a file     select text
   click a tab / ×    switch / close a tab
   click a change     select it and show its diff
   hover a change     reveal stage / discard actions

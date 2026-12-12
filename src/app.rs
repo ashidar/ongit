@@ -107,6 +107,26 @@ pub struct FileTab {
     pub original: String,
     pub dirty: bool,
     pub offset: usize,
+    /// Character offset where a text selection started, if one is active.
+    pub selection: Option<usize>,
+}
+
+impl FileTab {
+    /// Selected character range, ordered low to high.
+    pub fn selection_range(&self) -> Option<(usize, usize)> {
+        let anchor = self.selection?;
+        let cursor = self.input.cursor();
+        if anchor == cursor {
+            None
+        } else {
+            Some((anchor.min(cursor), anchor.max(cursor)))
+        }
+    }
+
+    pub fn selected_text(&self) -> Option<String> {
+        let (start, end) = self.selection_range()?;
+        Some(self.input.text_range(start, end))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -353,6 +373,7 @@ pub struct App {
     pub resizing_sidebar: bool,
     pub hover_diff_divider: bool,
     pub resizing_diff: bool,
+    selecting_file: bool,
     pub hover_graph: Option<usize>,
     pub graph: Graph,
     pub graph_cursor: usize,
@@ -443,6 +464,7 @@ impl App {
             resizing_sidebar: false,
             hover_diff_divider: false,
             resizing_diff: false,
+            selecting_file: false,
             hover_graph: None,
             graph_offset: 0,
             graph_view_height: 0,
@@ -693,6 +715,7 @@ impl App {
             original: text,
             dirty: false,
             offset: 0,
+            selection: None,
         });
         self.tabs.push(tab);
         let index = self.tabs.len() - 1;
@@ -717,8 +740,74 @@ impl App {
         let column = position.x.saturating_sub(body.x) as usize;
         if let Some(file) = self.tabs[index].file.as_mut() {
             file.input.move_to_visual(body.width as usize, row, column);
+            file.selection = Some(file.input.cursor());
         }
         self.file_editing = true;
+    }
+
+    /// Extend a drag selection started by [`App::place_file_cursor`].
+    fn extend_file_selection(&mut self, position: Position) {
+        let Some(index) = self.active_tab else {
+            return;
+        };
+        let body = self.hits.diff;
+        if body.width == 0 || body.height == 0 {
+            return;
+        }
+        let Some(file) = self.tabs.get(index).and_then(|tab| tab.file.as_ref()) else {
+            return;
+        };
+        if file.selection.is_none() {
+            return;
+        }
+        let offset = file.offset;
+        let x = position
+            .x
+            .clamp(body.x, body.x + body.width.saturating_sub(1));
+        let y = position
+            .y
+            .clamp(body.y, body.y + body.height.saturating_sub(1));
+        let row = offset + (y - body.y) as usize;
+        let column = (x - body.x) as usize;
+        if let Some(file) = self.tabs[index].file.as_mut() {
+            file.input.move_to_visual(body.width as usize, row, column);
+        }
+    }
+
+    fn active_selection(&self) -> Option<String> {
+        self.active_file_tab().and_then(|file| file.selected_text())
+    }
+
+    /// Drop the one-character selection a plain click leaves behind.
+    fn settle_file_selection(&mut self) {
+        let Some(index) = self.active_tab else {
+            return;
+        };
+        if let Some(file) = self.tabs[index].file.as_mut()
+            && file.selection == Some(file.input.cursor())
+        {
+            file.selection = None;
+        }
+    }
+
+    /// Copy the selected text. Returns false when there is nothing selected.
+    fn copy_selection(&mut self) -> bool {
+        let Some(text) = self.active_selection() else {
+            return false;
+        };
+        match crate::clipboard::copy(&text) {
+            Ok(()) => {
+                let chars = text.chars().count();
+                let lines = text.lines().count().max(1);
+                if lines > 1 {
+                    self.set_info(format!("Copied {lines} lines"));
+                } else {
+                    self.set_info(format!("Copied {chars} character(s)"));
+                }
+            }
+            Err(err) => self.set_error(format!("copy failed: {err}")),
+        }
+        true
     }
 
     fn open_commit_tab(&mut self, hash: &str, preview: bool) {
@@ -1007,6 +1096,7 @@ impl App {
     fn handle_file_key(&mut self, key: KeyEvent) -> Result<()> {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
 
         if control && key.code == KeyCode::Char('s') {
             self.save_active_file();
@@ -1028,6 +1118,25 @@ impl App {
             self.file_editing = false;
             return Ok(());
         };
+
+        let movement = matches!(
+            key.code,
+            KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Up
+                | KeyCode::Down
+                | KeyCode::Home
+                | KeyCode::End
+                | KeyCode::PageUp
+                | KeyCode::PageDown
+        );
+        if shift && movement {
+            if file.selection.is_none() {
+                file.selection = Some(file.input.cursor());
+            }
+        } else {
+            file.selection = None;
+        }
 
         let mut edited = false;
         match key.code {
@@ -1095,6 +1204,9 @@ impl App {
         self.hover_commit_input = false;
         self.hover_commit_option = None;
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            if self.confirm.is_none() && self.copy_selection() {
+                return Ok(());
+            }
             self.should_quit = true;
             return Ok(());
         }
@@ -2017,6 +2129,7 @@ impl App {
                 }
                 self.resizing_sidebar = false;
                 self.resizing_diff = false;
+                self.selecting_file = false;
                 self.on_click(mouse.column, mouse.row);
             }
             MouseEventKind::Drag(MouseButton::Left) => {
@@ -2032,6 +2145,8 @@ impl App {
                     let width = mouse.column.saturating_sub(ACTIVITY_WIDTH).clamp(24, max);
                     self.sidebar_width = Some(width);
                     self.hover_divider = true;
+                } else {
+                    self.extend_file_selection(position);
                 }
             }
             MouseEventKind::Up(MouseButton::Left) => {
@@ -2042,6 +2157,10 @@ impl App {
                 if self.resizing_diff {
                     self.resizing_diff = false;
                     self.persist_config();
+                }
+                if self.selecting_file {
+                    self.selecting_file = false;
+                    self.settle_file_selection();
                 }
             }
             MouseEventKind::Moved => self.update_hover(mouse.column, mouse.row),
@@ -2512,6 +2631,7 @@ impl App {
             }
             if self.active_file_tab().is_some() {
                 self.place_file_cursor(position);
+                self.selecting_file = true;
                 return;
             }
             let line = self

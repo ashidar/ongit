@@ -105,7 +105,7 @@ og ~/src/app  # or a specific path
 | `L` | git command log |
 | `?` | help |
 | `q`, `Ctrl+Q` | quit, asking to save unsaved files |
-| `Ctrl+C` | force quit |
+| `Ctrl+C` | force quit (copies the selection when one is active) |
 
 Collapsed regions between hunks are shown as `⋯ N lines hidden` rows; click one
 to load more context around that area. A two-column overview ruler on the right
@@ -140,13 +140,15 @@ and Source Control. It uses Nerd Font icons by default and falls back to plain
 Unicode when `icons = "unicode"` is set in the configuration. In the Explorer,
 click a folder to expand or collapse it and a file to open it in a tab. Diffs
 and files share the tab bar at the top of the editor; click a tab to switch and
-`×` to close. Files opened from
-the Explorer are editable: they open in edit mode, `Ctrl+S` saves, `Esc`
-switches to view mode, and `Enter` returns to editing. Clicking in the body
-places the caret under the pointer and starts editing there. Quitting with
-unsaved files asks whether to save them before exiting. Open files are
-syntax-highlighted for Rust, Markdown, TOML, JSON, YAML, Python,
-JavaScript/TypeScript, shell scripts, C/C++ and Go.
+`×` to close. Files opened from the Explorer are editable: they open in edit
+mode, `Ctrl+S` saves, `Esc` switches to view mode, and `Enter` returns to
+editing. Clicking in the body places the caret under the pointer and starts
+editing there; drag with the mouse or hold Shift and use the arrows to select
+text, then `Ctrl+C` copies it. Copying goes through the platform helper
+(`pbcopy`, `wl-copy`, `xclip` or `xsel`) and falls back to the OSC 52 escape
+sequence. Quitting with unsaved files asks whether to save
+them before exiting. Open files are syntax-highlighted for Rust, Markdown, TOML,
+JSON, YAML, Python, JavaScript/TypeScript, shell scripts, C/C++ and Go.
 
 Clicking the message box lets
 you type, and the commit area uses a framed message field that grows from one
