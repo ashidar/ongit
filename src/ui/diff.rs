@@ -60,6 +60,17 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 
     draw_toolbar(frame, rows[0], app, &theme, side_by_side);
 
+    if !app.repo.is_repository() {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                "  Not a git repository — open files from the Explorer to browse and edit",
+                Style::default().fg(theme.dim).bg(theme.editor_bg),
+            )),
+            content,
+        );
+        return;
+    }
+
     if app.show_commit {
         match app.commit_detail.clone() {
             Some(commit) => render_commit(frame, content, app, &commit, &theme),

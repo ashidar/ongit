@@ -1,6 +1,7 @@
 //! File tree used by the Explorer activity.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use anyhow::Result;
 
@@ -82,6 +83,17 @@ impl Explorer {
     }
 
     fn reload(&mut self, repo: &Repo) -> Result<()> {
+        if !repo.is_repository() {
+            let mut files = Vec::new();
+            walk_files(repo.root(), repo.root(), &mut files);
+            let mut root = Node::default();
+            for path in &files {
+                root.insert(path);
+            }
+            self.apply(root);
+            return Ok(());
+        }
+
         let output = repo.read(&["ls-files", "-co", "--exclude-standard", "-z"])?;
         let mut root = Node::default();
         for raw in output.split(|byte| *byte == 0) {
@@ -93,6 +105,11 @@ impl Explorer {
                 root.insert(path.as_ref());
             }
         }
+        self.apply(root);
+        Ok(())
+    }
+
+    fn apply(&mut self, root: Node) {
         self.root = root;
 
         if !self.initialized {
@@ -105,7 +122,6 @@ impl Explorer {
             .get(self.selected)
             .map(|entry| entry.path.clone());
         self.rebuild_visible(selected.as_deref());
-        Ok(())
     }
 
     pub fn refresh(&mut self, repo: &Repo) -> Result<()> {
@@ -185,6 +201,37 @@ impl Explorer {
     }
 }
 
+/// Recursively list files below `root` when there is no git index to consult.
+/// `.git` is skipped and the walk is capped so a huge tree cannot stall the UI.
+fn walk_files(root: &Path, dir: &Path, files: &mut Vec<String>) {
+    const LIMIT: usize = 20_000;
+    if files.len() >= LIMIT {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if files.len() >= LIMIT {
+            return;
+        }
+        if entry.file_name().to_string_lossy() == ".git" {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        if kind.is_dir() {
+            walk_files(root, &path, files);
+        } else if kind.is_file()
+            && let Ok(relative) = path.strip_prefix(root)
+        {
+            files.push(relative.to_string_lossy().replace('\\', "/"));
+        }
+    }
+}
+
 fn flatten(node: &Node, depth: usize, expanded: &BTreeSet<String>, out: &mut Vec<Entry>) {
     let mut children: Vec<&Node> = node.children.values().collect();
     children.sort_by(|left, right| {
@@ -224,6 +271,24 @@ mod tests {
         explorer.initialized = true;
         explorer.rebuild_visible(None);
         explorer
+    }
+
+    #[test]
+    fn plain_directories_are_listed_without_git() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(dir.path().join("src")).expect("mkdir");
+        std::fs::write(dir.path().join("src/main.rs"), "fn main() {}\n").expect("file");
+        std::fs::write(dir.path().join("README.md"), "# hi\n").expect("file");
+        std::fs::create_dir_all(dir.path().join(".git")).expect("mkdir");
+
+        let repo = crate::git::Repo::plain(dir.path()).expect("plain repo");
+        let explorer = Explorer::load(&repo).expect("explorer");
+        let labels: Vec<_> = explorer
+            .visible
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert_eq!(labels, vec!["src", "main.rs", "README.md"]);
     }
 
     #[test]

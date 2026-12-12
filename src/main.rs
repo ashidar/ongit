@@ -14,15 +14,18 @@ use ongit::git::Repo;
 #[derive(Debug, Parser)]
 #[command(name = "og", version, about, long_about = None)]
 struct Args {
-    /// Path inside the repository (defaults to the current directory)
+    /// Repository or plain directory to open (defaults to the current directory)
     #[arg(default_value = ".")]
     path: PathBuf,
 }
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
-    let repo = Repo::discover(&args.path)
-        .with_context(|| format!("failed to open {}", args.path.display()))?;
+    let repo = match Repo::discover(&args.path) {
+        Ok(repo) => repo,
+        Err(_) => Repo::plain(&args.path)
+            .with_context(|| format!("failed to open {}", args.path.display()))?,
+    };
     let config = Config::load();
 
     let mut terminal = ratatui::init();

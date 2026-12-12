@@ -426,9 +426,18 @@ pub struct App {
 
 impl App {
     pub fn new(repo: Repo, config: Config) -> Result<Self> {
-        let status = Status::load(&repo)?;
+        let managed = repo.is_repository();
+        let status = if managed {
+            Status::load(&repo)?
+        } else {
+            Status::default()
+        };
         let theme = Theme::for_kind(config.theme);
-        let graph = Graph::load(&repo, 80).unwrap_or_default();
+        let graph = if managed {
+            Graph::load(&repo, 80).unwrap_or_default()
+        } else {
+            Graph::default()
+        };
         let graph_cursor = graph.first_commit().unwrap_or(0);
         let explorer = Explorer::load(&repo).unwrap_or_default();
         let sidebar_width = config.sidebar_width;
@@ -446,7 +455,7 @@ impl App {
             items: Vec::new(),
             cursor: 0,
             focus: Focus::Changes,
-            activity: Activity::Git,
+            activity: Activity::Files,
             explorer,
             tabs: Vec::new(),
             active_tab: None,
@@ -524,6 +533,9 @@ impl App {
                 Err(err) => app.set_error(format!("file watching disabled: {err}")),
             }
         }
+        if !app.repo.is_repository() {
+            app.set_info("Not a git repository — browsing files only".to_string());
+        }
         app.preview_current_change();
         Ok(app)
     }
@@ -542,6 +554,13 @@ impl App {
     /// Reload status, preserving the selection by (group, path). If an entry
     /// moved between groups (after staging, for example), follow it.
     pub fn refresh(&mut self) {
+        if !self.repo.is_repository() {
+            if let Err(err) = self.explorer.refresh(&self.repo) {
+                self.set_error(format!("failed to refresh file tree: {err:#}"));
+            }
+            self.fs_pending = false;
+            return;
+        }
         match Status::load(&self.repo) {
             Ok(status) => {
                 let previous = self

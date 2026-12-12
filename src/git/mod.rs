@@ -25,6 +25,7 @@ use anyhow::{Context, Result, bail};
 pub struct Repo {
     root: PathBuf,
     git_dir: PathBuf,
+    managed: bool,
     log: Arc<Mutex<VecDeque<String>>>,
 }
 
@@ -66,8 +67,33 @@ impl Repo {
         Ok(Self {
             root,
             git_dir,
+            managed: true,
             log: Arc::new(Mutex::new(VecDeque::new())),
         })
+    }
+
+    /// Wrap a plain directory that is not (inside) a git repository. Git
+    /// commands still run and fail with git's message, but the Explorer, file
+    /// tabs and editor keep working.
+    pub fn plain(path: &Path) -> Result<Self> {
+        let root = std::fs::canonicalize(path)
+            .with_context(|| format!("failed to open {}", path.display()))?;
+        let root = if root.is_file() {
+            root.parent().map(Path::to_path_buf).unwrap_or(root)
+        } else {
+            root
+        };
+        Ok(Self {
+            git_dir: root.join(".git"),
+            root,
+            managed: false,
+            log: Arc::new(Mutex::new(VecDeque::new())),
+        })
+    }
+
+    /// Whether this handle points at a real git repository.
+    pub fn is_repository(&self) -> bool {
+        self.managed
     }
 
     /// Working tree root (the directory containing `.git`).
@@ -193,4 +219,18 @@ fn indent(text: &str, prefix: &str) -> String {
         .map(|line| format!("{prefix}{line}"))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_dirs_are_not_repositories_but_still_have_a_root() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo = Repo::plain(dir.path()).expect("plain repo");
+        assert!(!repo.is_repository());
+        assert_eq!(repo.root(), dir.path().canonicalize().expect("canonical"));
+        assert!(Repo::discover(dir.path()).is_err());
+    }
 }

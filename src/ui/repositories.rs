@@ -44,7 +44,11 @@ pub fn render(frame: &mut Frame, header: Rect, row: Option<Rect>, app: &mut App)
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| app.repo.root().display().to_string());
-    let branch = app.status.branch.head.as_deref().unwrap_or("detached HEAD");
+    let branch = if app.repo.is_repository() {
+        app.status.branch.head.as_deref().unwrap_or("detached HEAD")
+    } else {
+        "no repository"
+    };
 
     let mut spans = vec![
         Span::raw("   "),

@@ -79,6 +79,11 @@ og            # open the repository containing the current directory
 og ~/src/app  # or a specific path
 ```
 
+`og` also opens a plain directory that is not a git repository: the Explorer
+and file editor work normally, while Source Control and Graph stay empty and
+show a "not a git repository" notice. The Explorer is the default activity, so
+opening a folder starts in the file tree.
+
 | Key | Action |
 | --- | --- |
 | `j` / `k`, `↑` / `↓` | move selection / diff cursor |
