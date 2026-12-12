@@ -58,11 +58,12 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 
         let mut line = Line::from(spans);
         if selected {
-            line = line.style(
-                Style::default()
-                    .bg(theme.selection)
-                    .fg(theme.selection_text),
-            );
+            let background = if app.focus == Focus::Changes {
+                theme.selection
+            } else {
+                theme.inactive_selection
+            };
+            line = line.style(Style::default().bg(background).fg(theme.selection_text));
         } else if hovered {
             line = line.style(Style::default().bg(theme.hover));
         }
@@ -81,7 +82,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     }
 
     frame.render_widget(
-        Paragraph::new(lines).style(Style::default().bg(theme.editor_bg)),
+        Paragraph::new(lines).style(Style::default().bg(theme.sidebar_bg)),
         body,
     );
 }
