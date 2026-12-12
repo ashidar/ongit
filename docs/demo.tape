@@ -11,13 +11,15 @@
 #   ? src/discounts.rs   new coupon module
 #   ? todo.md            untracked notes
 #
-# The recording starts in the Explorer, clicks the Source Control activity,
-# selects checkout.rs, switches to side-by-side and back, stages a few lines,
-# writes and commits a message, then opens the graph. The commit only touches
-# the temporary copy, so the scratch repository is left alone.
+# The recording starts in the Explorer, opens src/checkout.rs in the editor,
+# adds a comment at the end and saves it. It then clicks the Source Control
+# activity, stages a few lines from the apply_coupon hunk, writes and commits a
+# message, and opens the graph. The edit and commit only touch the temporary
+# copy, so the scratch repository is left alone.
 #
 # The click is injected by docs/demo.exp, because VHS cannot send mouse events.
-# CaskaydiaCove Nerd Font is used so the activity and list icons render.
+# The delay leaves enough time for the Explorer and editor sequence before the
+# click. CaskaydiaCove Nerd Font is used so the activity and list icons render.
 
 Output "docs/demo.gif"
 
@@ -32,11 +34,30 @@ Set TypingSpeed 40ms
 Set PlaybackSpeed 1.15
 
 Hide
-Type 'DEMO_CLICK_DELAY=6000 docs/run-demo.sh'
+Type 'DEMO_CLICK_DELAY=14000 docs/run-demo.sh'
 Enter
 Sleep 3.5s
 Show
-Sleep 3.5s
+Sleep 500ms
+
+# Explorer: select and open checkout.rs.
+Type "j"
+Sleep 300ms
+Enter
+Sleep 1s
+
+# Editor: add a comment at the end of the file and save it.
+Enter
+Sleep 300ms
+Type "// Reviewed in the ongit editor."
+Sleep 800ms
+Ctrl+S
+Sleep 1.5s
+Escape
+Sleep 1s
+
+# Wait for the Source Control activity click at about 14 seconds.
+Sleep 5s
 
 # Load the first change so the diff pane has something to show.
 Type "j"

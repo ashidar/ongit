@@ -298,7 +298,9 @@ cargo run -- .
 スクリーンショットとデモ GIF は [VHS](https://github.com/charmbracelet/vhs) で
 記録します。`docs/run-demo.sh` が demo リポジトリの一時コピーを用意し、毎回同じ
 ステージ済み／未ステージの変更を適用してから、`expect` 経由で ongit を起動します。
-これにより、記録中に Source Control アクティビティをクリックできます:
+これにより、記録中に Source Control アクティビティをクリックできます。GIF は
+Explorer から始まり、`src/checkout.rs` を開いて編集し、Source Control に移って
+選択した行をコミットします:
 
 ```sh
 brew install vhs expect   # macOS。Linux では expect をパッケージマネージャーで導入
