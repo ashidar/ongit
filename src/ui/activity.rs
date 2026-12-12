@@ -47,17 +47,19 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
 
-    // A hairline separates the bar from the sidebar. The icon column is kept
-    // odd (5 cells) so centring never rounds to one side.
+    // A thin hairline separates the bar from the sidebar. The icon column is
+    // kept odd (5 cells) so centring never rounds to one side.
     if area.width > 2 {
-        frame.render_widget(
-            Block::default().style(Style::default().bg(theme.panel_border)),
+        crate::ui::vertical_divider(
+            frame,
             Rect {
                 x: area.x + area.width - 1,
                 y: area.y,
                 width: 1,
                 height: area.height,
             },
+            theme.panel_border,
+            theme.sidebar_bg,
         );
     }
     let content_width = area.width.saturating_sub(1).max(1);

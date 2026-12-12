@@ -19,7 +19,7 @@ pub mod toast;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 use unicode_width::UnicodeWidthStr;
@@ -105,10 +105,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         theme.panel_border
     };
-    frame.render_widget(
-        Block::default().style(Style::default().bg(divider_color)),
-        separator,
-    );
+    vertical_divider(frame, separator, divider_color, theme.sidebar_bg);
     app.hits.sidebar_divider = separator;
     activity::render(frame, activity, app);
 
@@ -299,4 +296,42 @@ pub(crate) fn right_align(
         spans.push(Span::raw(" ".repeat(width - used)));
     }
     spans.push(Span::styled(right, style));
+}
+
+/// Draw a thin vertical rule using a box-drawing glyph. Filling the whole cell
+/// with a background makes the separator look like a solid bar, which is much
+/// heavier than the hairline editors use.
+pub(crate) fn vertical_divider(frame: &mut Frame, area: Rect, color: Color, background: Color) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let line = Line::from(Span::styled("│", Style::default().fg(color).bg(background)));
+    let lines = vec![line; area.height as usize];
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::layout::Position;
+
+    #[test]
+    fn vertical_divider_draws_a_thin_glyph_instead_of_a_filled_cell() {
+        let backend = TestBackend::new(3, 3);
+        let mut terminal = Terminal::new(backend).expect("terminal");
+        terminal
+            .draw(|frame| {
+                vertical_divider(frame, Rect::new(1, 0, 1, 3), Color::Red, Color::Black);
+            })
+            .expect("draw");
+
+        let buffer = terminal.backend().buffer();
+        for y in 0..3 {
+            let cell = &buffer[Position::new(1, y)];
+            assert_eq!(cell.symbol(), "│");
+            assert_eq!(cell.fg, Color::Red);
+        }
+    }
 }
